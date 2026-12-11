@@ -25,5 +25,10 @@ overrides:
   # Neither dependency has a patched release in its requested major.
   # GHSA-834v-8h66-3h79, GHSA-c8p4-j97h-3vg8
   "happy-dom@20": 21.0.4
-  # GHSA-g3hv-75wg-m249
-  "minimatch@10": 11.0.1
+  # GHSA-g3hv-75wg-m249, GHSA-cf2h-pxjq-68xw
+  "minimatch@10": 11.0.7
+  # GHSA-cf2h-pxjq-68xw
+  "minimatch@11": 11.0.7
+  # Payload pins Mongoose; patch filter and projection sanitization bypasses.
+  # GHSA-25v4-hrwm-qj9f, GHSA-xfcm-rmv3-crmq
+  "@payloadcms/db-mongodb>mongoose": 8.24.10
