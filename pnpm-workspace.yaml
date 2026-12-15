@@ -26,9 +26,11 @@ overrides:
   # GHSA-834v-8h66-3h79, GHSA-c8p4-j97h-3vg8
   "happy-dom@20": 21.0.4
   # GHSA-g3hv-75wg-m249, GHSA-cf2h-pxjq-68xw
-  "minimatch@10": 11.0.7
-  # GHSA-cf2h-pxjq-68xw
-  "minimatch@11": 11.0.7
+  "minimatch@10": 11.0.10
+  # GHSA-cf2h-pxjq-68xw, GHSA-hqmv-qgp3-jx75, GHSA-c859-jr93-m5j4, GHSA-3924-r96c-gp9w
+  "minimatch@11": 11.0.10
   # Payload pins Mongoose; patch filter and projection sanitization bypasses.
   # GHSA-25v4-hrwm-qj9f, GHSA-xfcm-rmv3-crmq
   "@payloadcms/db-mongodb>mongoose": 8.24.10
+  # GHSA-77w5-j825-v4qm: patch driver response mix-up within Mongoose 8's driver major.
+  "mongoose@8>mongodb": 6.22.0
