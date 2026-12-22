@@ -61,6 +61,12 @@ DOM 20 and minimatch 10. Those last two resolve to patched major versions
 because their requested majors lack fixes; recheck their upstream consumers
 before removing the exceptions.
 
+The semver 6 and 7 overrides pin patched versions 6.3.2 and 7.8.6 for
+[GHSA-rfgr-cjwv-66j6](https://github.com/advisories/GHSA-rfgr-cjwv-66j6), which
+fixes denial of service in range parsing. Remove each pin once the unoverridden
+lockfile resolves only patched versions of that major (6.3.2 or later for major
+6, 7.8.6 or later for major 7).
+
 For MongoDB and S3 backup/recovery, use `pnpm data backup --env <environment>`
 and `pnpm data restore --env <environment>`. See the
 [backup CLI guide](tools/backup/README.md) for configuration, required snapshot
