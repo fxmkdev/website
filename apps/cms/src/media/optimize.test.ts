@@ -14,7 +14,7 @@ import {
   normalizePoint,
   planImage,
 } from "./optimize";
-import { optimizeMedia } from "./hooks";
+import { optimizeMedia, mediaFileFetchOptions } from "./hooks";
 
 const image = () =>
   sharp({
@@ -53,7 +53,10 @@ test("small transparent originals produce exact PNG icons, capped WebP and opaqu
     manifest.variants.filter((v) => v.preset === "natural").length,
     1,
   );
-  manifest.variants[0].key = "optimized/../other";
+  manifest.variants[0].key = manifest.variants[0].key.replace(
+    "/100-0/",
+    "/../",
+  );
   assert.equal(readImageManifest(manifest), undefined);
 });
 
@@ -141,4 +144,43 @@ test("upload hooks protect manifests, skip metadata, regenerate focal edits and 
     uploaded.imageVariants.variants[0].key,
     edited.imageVariants.variants[0].key,
   );
+});
+
+test("full size social crops retain the advertised dimensions across rounding boundaries", async () => {
+  for (const width of [1203, 2401]) {
+    const input = await sharp({
+      create: { width, height: 1500, channels: 3, background: "blue" },
+    })
+      .jpeg()
+      .toBuffer();
+    const plan = await planImage(input, normalizePoint());
+    assert.ok(plan);
+    const social = plan.outputs.filter((output) => output.format === "jpeg");
+    assert.deepEqual([social[0].w, social[0].h], [1200, 630]);
+    if (width === 2401)
+      assert.deepEqual([social[1].w, social[1].h], [2400, 1200]);
+  }
+});
+
+test("focal refetches send credentials only to the configured CMS file route", () => {
+  const origin = "https://cms.example.com";
+  assert.equal(mediaFileFetchOptions(origin).skipSafeFetch, false);
+  const filter = mediaFileFetchOptions(origin).externalFileHeaderFilter!;
+  const headers = {
+    authorization: "Bearer token",
+    cookie: "session",
+    other: "omit",
+  };
+  const request = (url: string) =>
+    filter(headers, { url, isSameOrigin: false });
+  assert.deepEqual(request(origin + "/api/media/file/photo.jpg"), {
+    authorization: headers.authorization,
+    cookie: headers.cookie,
+    origin,
+  });
+  assert.deepEqual(
+    request("https://elsewhere.example.com/api/media/file/photo.jpg"),
+    {},
+  );
+  assert.deepEqual(request(origin + "/api/users"), {});
 });

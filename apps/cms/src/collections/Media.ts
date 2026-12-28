@@ -1,6 +1,7 @@
 import { APIError, type CollectionConfig } from "payload";
 import { runtimeStorage, createStore } from "../media/storage";
-import { optimizeMedia } from "../media/hooks";
+import { MediaError } from "../media/errors";
+import { optimizeMedia, mediaFileFetchOptions } from "../media/hooks";
 import {
   registerWriter,
   finishStandalone,
@@ -26,7 +27,13 @@ export const Media: CollectionConfig = {
         if (!isMediaWrite(operation)) return;
         if (process.env.MEDIA_WRITES_PAUSED === "true")
           throw new APIError("Media editing is temporarily paused", 503);
-        await registerWriter(req);
+        try {
+          await registerWriter(req);
+        } catch (error) {
+          if (error instanceof MediaError)
+            throw new APIError(error.message, 503);
+          throw error;
+        }
       },
     ],
     afterOperation: [
@@ -96,6 +103,9 @@ export const Media: CollectionConfig = {
     },
   ],
   upload: {
+    ...(storage.publicBaseUrl
+      ? mediaFileFetchOptions(process.env.SERVER_URL)
+      : {}),
     disableLocalStorage: true,
     mimeTypes: ["image/*", "video/*"],
     displayPreview: true,

@@ -1,3 +1,4 @@
+import { MediaError } from "./errors";
 import { randomUUID } from "node:crypto";
 import type { Db } from "mongodb";
 
@@ -26,7 +27,7 @@ export function coordination(db: Db) {
     const id = `${kind}:${process.env.FLY_MACHINE_ID ?? "local"}:${process.pid}:${randomUUID()}`;
     const writer = kind === "writer";
     if (writer) await initialize();
-    else if (!bucket) throw new Error("Missing target bucket");
+    else if (!bucket) throw new MediaError("Missing target bucket");
     const result = writer
       ? await collection.updateOne(
           { ...scope, paused: absent, job: absent },
@@ -37,7 +38,7 @@ export function coordination(db: Db) {
           { $set: { job: id } },
         );
     if (!result.matchedCount)
-      throw new Error(
+      throw new MediaError(
         writer
           ? "Media editing is paused"
           : "Pause media writes and drain all writers first",
@@ -52,7 +53,7 @@ export function coordination(db: Db) {
             { ...scope, job: id },
             { $unset: { job: "" } },
           );
-      if (!released.matchedCount) throw new Error("Lost media ownership");
+      if (!released.matchedCount) throw new MediaError("Lost media ownership");
     };
   }
   async function pause(bucket: string) {
@@ -62,9 +63,9 @@ export function coordination(db: Db) {
       { $set: { paused: bucket } },
       { returnDocument: "after" },
     );
-    if (!row) throw new Error("Already paused for a different bucket");
+    if (!row) throw new MediaError("Already paused for a different bucket");
     if (row.writers?.length || row.job)
-      throw new Error(
+      throw new MediaError(
         "Paused, waiting for active owners. Retry pause after they drain",
       );
   }
@@ -74,7 +75,7 @@ export function coordination(db: Db) {
       { $unset: { paused: "" } },
     );
     if (!result.matchedCount)
-      throw new Error(
+      throw new MediaError(
         "Check the target bucket and drain outstanding work before resuming",
       );
   }

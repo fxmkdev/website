@@ -1,3 +1,4 @@
+import { MediaError } from "./errors";
 import {
   GetObjectCommand,
   ListObjectsV2Command,
@@ -28,9 +29,9 @@ export async function* listObjects(
       page.IsTruncated !== Boolean(page.NextContinuationToken) ||
       (page.NextContinuationToken && seen.has(page.NextContinuationToken))
     )
-      throw new Error("Incomplete storage listing");
+      throw new MediaError("Incomplete storage listing");
     for (const object of page.Contents ?? []) {
-      if (!object.Key) throw new Error("Missing object key");
+      if (!object.Key) throw new MediaError("Missing object key");
       yield object;
     }
     token = page.NextContinuationToken;
@@ -45,7 +46,7 @@ export async function readObject(
   const object = await client.send(
     new GetObjectCommand({ Bucket: bucket, Key: key }),
   );
-  if (!object.Body) throw new Error(`Missing object body: ${key}`);
+  if (!object.Body) throw new MediaError(`Missing object body: ${key}`);
   return {
     ...object,
     bytes: Buffer.from(await object.Body.transformToByteArray()),
@@ -82,7 +83,7 @@ export async function copyObject({
     key.startsWith("optimized/") ||
     key.split("/").some((segment) => segment === ".." || segment === ".")
   )
-    throw new Error("Unsafe copy source");
+    throw new MediaError("Unsafe copy source");
   const original = await readObject(source, sourceBucket, key);
   const hash = checksum(original.bytes);
   try {
@@ -94,11 +95,11 @@ export async function copyObject({
         bytes: original.bytes.length,
         status: "verified",
       };
-    throw new Error(`Checksum mismatch: ${key}`);
+    throw new MediaError(`Checksum mismatch: ${key}`);
   } catch (error) {
     if (!isMissingObject(error)) throw error;
     if (verifyOnly)
-      throw new Error(`Missing target object: ${key}`, { cause: error });
+      throw new MediaError(`Missing target object: ${key}`, { cause: error });
   }
   if (apply) {
     await target.send(
@@ -116,7 +117,7 @@ export async function copyObject({
     );
     const stored = await readObject(target, targetBucket, key);
     if (checksum(stored.bytes) !== hash)
-      throw new Error(`Copied object checksum mismatch: ${key}`);
+      throw new MediaError(`Copied object checksum mismatch: ${key}`);
   }
   return {
     key,

@@ -113,7 +113,7 @@ test("referenced inventory deduplicates originals and every saved size, includin
   const { doc } = await fixture();
   const second = {
     ...doc,
-    prefix: "new",
+    prefix: "/new/",
     filename: "other.png",
     sizes: { mini: { filename: "mini.png" }, og: { filename: "other.png" } },
   };

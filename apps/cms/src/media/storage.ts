@@ -1,3 +1,4 @@
+import { MediaError } from "./errors";
 import { fromIni } from "@aws-sdk/credential-provider-ini";
 import { PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
 import { readObject } from "./copy";
@@ -7,7 +8,7 @@ type Env = Record<string, string | undefined>;
 
 function required(env: Env, name: string) {
   const value = env[name];
-  if (!value?.trim()) throw new Error(`Missing ${name}`);
+  if (!value?.trim()) throw new MediaError(`Missing ${name}`);
   return value;
 }
 
@@ -15,7 +16,7 @@ function origin(env: Env, name: string) {
   const value = required(env, name);
   const url = new URL(value);
   if (value !== url.origin && value !== url.origin + "/")
-    throw new Error(`Invalid ${name} origin`);
+    throw new MediaError(`Invalid ${name} origin`);
   if (
     url.username ||
     url.password ||
@@ -28,13 +29,20 @@ function origin(env: Env, name: string) {
         ["localhost", "127.0.0.1"].includes(url.hostname)
       ))
   )
-    throw new Error(`Invalid ${name} origin`);
+    throw new MediaError(`Invalid ${name} origin`);
   return url.origin;
+}
+
+function bucketName(env: Env, name: string) {
+  const value = required(env, name);
+  if (!/^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$/.test(value) || value.includes(".."))
+    throw new MediaError(`Invalid ${name}`);
+  return value;
 }
 
 export function targetStorage(env: Env = process.env) {
   return {
-    bucket: required(env, "MEDIA_STORAGE_BUCKET"),
+    bucket: bucketName(env, "MEDIA_STORAGE_BUCKET"),
     publicBaseUrl: origin(env, "MEDIA_PUBLIC_BASE_URL"),
     config: {
       endpoint: origin(env, "MEDIA_STORAGE_ENDPOINT"),
@@ -50,7 +58,7 @@ export function targetStorage(env: Env = process.env) {
 export function runtimeStorage(env: Env = process.env) {
   const provider = env.MEDIA_STORAGE_PROVIDER;
   if (provider && provider !== "aws" && provider !== "tigris")
-    throw new Error("Invalid MEDIA_STORAGE_PROVIDER");
+    throw new MediaError("Invalid MEDIA_STORAGE_PROVIDER");
   if (
     provider === "tigris" ||
     (!provider &&
@@ -84,10 +92,10 @@ export function copySource(
     (key) => key.startsWith("SOURCE_STORAGE_") && env[key],
   );
   const prefix = explicit ? "SOURCE_STORAGE_" : "MEDIA_S3_";
-  const bucket = required(env, prefix + "BUCKET");
+  const bucket = bucketName(env, prefix + "BUCKET");
   const region = required(env, prefix + "REGION");
   if (!/^[a-z]{2}(-[a-z]+)+-[0-9]+$/.test(region))
-    throw new Error("Invalid AWS region");
+    throw new MediaError("Invalid AWS region");
   const awsEndpoint = `https://s3.${region}.amazonaws.com`;
   const endpoint = explicit
     ? origin(env, "SOURCE_STORAGE_ENDPOINT")
@@ -98,7 +106,7 @@ export function copySource(
       target.config.endpoint,
     )
   )
-    throw new Error(
+    throw new MediaError(
       "Unsafe copy endpoints: expected regional AWS S3 to Tigris",
     );
   const profile = env.AWS_PROFILE;

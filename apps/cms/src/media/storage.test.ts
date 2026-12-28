@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { failureReason } from "./errors";
 import { mkdtemp, writeFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -73,11 +74,14 @@ test("same name migration requires regional AWS to a known Tigris endpoint", asy
     assert.throws(() =>
       copySource(dest, { ...env, SOURCE_STORAGE_ENDPOINT: endpoint }),
     );
+  }
+  for (const endpoint of [
+    src.config.endpoint,
+    "https://alias.example.org",
+    "https://fly.storage.tigris.dev.example.org",
+  ]) {
     assert.throws(() =>
-      copySource(
-        { ...dest, config: { ...dest.config, endpoint: src.config.endpoint } },
-        env,
-      ),
+      copySource({ ...dest, config: { ...dest.config, endpoint } }, env),
     );
   }
   assert.throws(() =>
@@ -167,5 +171,34 @@ test("copy checks bytes after PUT and rejects incomplete listings", async () => 
       "bucket",
     ).next(),
     /Incomplete/,
+  );
+});
+
+test("reports exclude driver details and missing sources never trigger a target request", async () => {
+  assert.ok(
+    !failureReason(new Error("Missing target credentials: secret")).includes(
+      "secret",
+    ),
+  );
+  const source = fake(async () => {
+    throw Object.assign(new Error("secret"), { name: "NoSuchKey" });
+  });
+  const destination = fake(async () => assert.fail("target accessed"));
+  await assert.rejects(
+    copyObject({
+      source,
+      target: destination,
+      sourceBucket: "old",
+      targetBucket: "new",
+      apply: true,
+      key: "file.jpg",
+    }),
+    (error) => failureReason(error) === "NoSuchKey",
+  );
+  assert.throws(() =>
+    copySource(targetStorage(target), {
+      ...legacy,
+      MEDIA_S3_BUCKET: "arn:invalid",
+    }),
   );
 });

@@ -1,3 +1,4 @@
+import { MediaError, failureReason } from "./errors";
 import { S3Client } from "@aws-sdk/client-s3";
 import { MongoClient, type Db } from "mongodb";
 import { appendFile } from "node:fs/promises";
@@ -30,7 +31,7 @@ async function* copyKeys(db: Db, reader: S3Client, bucket: string) {
     yield* await referencedKeys(db.collection<MediaRecord>("media").find({}));
   } else if (scope === "bucket") {
     for await (const object of listObjects(reader, bucket)) yield object.Key!;
-  } else throw new Error("Invalid MEDIA_COPY_SCOPE");
+  } else throw new MediaError("Invalid MEDIA_COPY_SCOPE");
 }
 
 async function copy(db: Db) {
@@ -55,7 +56,7 @@ async function copy(db: Db) {
       );
       count++;
     }
-    if (!count) throw new Error("Empty source");
+    if (!count) throw new MediaError("Empty source");
   } finally {
     reader.destroy();
     writer.destroy();
@@ -88,7 +89,7 @@ async function documents(db: Db) {
       });
       count++;
     }
-    if (!count) throw new Error("No media records");
+    if (!count) throw new MediaError("No media records");
   } finally {
     store.client.destroy();
   }
@@ -128,9 +129,9 @@ if (
 } else {
   try {
     if (reportPath && !isAbsolute(reportPath))
-      throw new Error("Invalid settings");
+      throw new MediaError("Invalid settings");
 
-    if (!process.env.DATABASE_URI) throw new Error("Missing DATABASE_URI");
+    if (!process.env.DATABASE_URI) throw new MediaError("Missing DATABASE_URI");
     const client = new MongoClient(process.env.DATABASE_URI);
     try {
       await run(client.db());
@@ -140,13 +141,7 @@ if (
   } catch (error) {
     // Driver errors can contain URIs and credential material. Log only known categories.
     process.exitCode = 1;
-    const reason =
-      error instanceof Error &&
-      /^(Missing [A-Z_]+$|Paused,|Already paused|Pause media|Check the target|Checksum mismatch|Missing target|Copied object|Media changed|Missing, incomplete|Derivative checksum|Unexpected image|Empty source|No media records|Incomplete storage|Use distinct|Unsafe copy)/.test(
-        error.message,
-      )
-        ? error.message
-        : "Check configuration, storage and database access, and media integrity";
+    const reason = failureReason(error);
     await report({ status: "failed", reason }).catch(() =>
       console.error("Could not save report"),
     );

@@ -1,6 +1,10 @@
 import { createHash } from "node:crypto";
 import sharp from "sharp";
-import type { ImageManifest, ImageVariant } from "@fxmk/payload-types/media";
+import {
+  variantKey,
+  type ImageManifest,
+  type ImageVariant,
+} from "@fxmk/payload-types/media";
 
 export const IMAGE_RECIPE_VERSION = 1;
 
@@ -148,38 +152,43 @@ export async function planImage(input: Buffer, point: Point) {
   if (!canOptimizeImage(input, metadata)) return null;
   const { width, height } = metadata.autoOrient;
   const sourceHash = checksum(input);
+  const header = {
+    sourceHash,
+    recipeVersion: IMAGE_RECIPE_VERSION,
+    focalX: point.x,
+    focalY: point.y,
+  };
   const seen = new Set<string>();
   const outputs = recipes.flatMap(
     ({ preset, width: target, ratio, format }) => {
       const region = cropRegion(width, height, ratio, point);
       // Icons are advertised with exact dimensions by HTML and the web manifest.
       const w = format === "png" ? target : Math.min(region.width, target);
-      const h = Math.max(1, Math.round((w * region.height) / region.width));
+      const h = ratio
+        ? Math.min(
+            format === "png" ? target : region.height,
+            Math.max(1, Math.round(w / ratio)),
+          )
+        : Math.max(1, Math.round((w * region.height) / region.width));
       const identity = `${preset}-${w}x${h}`;
       if (seen.has(identity)) return [];
       seen.add(identity);
-      const key = (sha256: string) =>
-        `optimized/v${IMAGE_RECIPE_VERSION}/${sourceHash}/${point.x}-${point.y}/${identity}-${sha256}.${format === "jpeg" ? "jpg" : format}`;
-      const variant = (sha256: string): ImageVariant => ({
-        key: key(sha256),
-        preset,
-        width: w,
-        height: h,
-        mimeType: `image/${format}`,
-        focalX: region.focalX,
-        focalY: region.focalY,
-        sha256,
-      });
+      const variant = (sha256: string): ImageVariant => {
+        const details: Omit<ImageVariant, "key"> = {
+          preset,
+          width: w,
+          height: h,
+          mimeType: `image/${format}`,
+          focalX: region.focalX,
+          focalY: region.focalY,
+          sha256,
+        };
+        return { ...details, key: variantKey(header, details) };
+      };
       return [{ region, format, w, h, variant }];
     },
   );
-  return {
-    sourceHash,
-    recipeVersion: IMAGE_RECIPE_VERSION,
-    focalX: point.x,
-    focalY: point.y,
-    outputs,
-  };
+  return { ...header, outputs };
 }
 
 type Plan = NonNullable<Awaited<ReturnType<typeof planImage>>>;

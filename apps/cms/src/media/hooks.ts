@@ -1,5 +1,5 @@
 import { readFile } from "node:fs/promises";
-import type { CollectionBeforeChangeHook } from "payload";
+import type { CollectionBeforeChangeHook, UploadConfig } from "payload";
 import { mediaObjectKey } from "@fxmk/payload-types/media";
 import {
   encodeImage,
@@ -35,5 +35,46 @@ export function optimizeMedia(store?: MediaStore): CollectionBeforeChangeHook {
     const plan = await planImage(input, point);
     if (plan) data.imageVariants = await encodeImage(input, plan, store.write);
     return data;
+  };
+}
+
+// Payload refetches the source when the admin focal editor saves an edit.
+// Forward authentication only to this CMS's file route, including on redirects.
+export function mediaFileFetchOptions(
+  serverUrl?: string,
+): Pick<UploadConfig, "externalFileHeaderFilter" | "skipSafeFetch"> {
+  if (!serverUrl) return {};
+  const url = new URL(serverUrl);
+  if (!["https:", "http:"].includes(url.protocol)) return {};
+  return {
+    // Payload treats an empty port as a wildcard. Keep default protection on public origins.
+    skipSafeFetch:
+      url.port && ["localhost", "127.0.0.1"].includes(url.hostname)
+        ? [
+            {
+              protocol: url.protocol === "https:" ? "https" : "http",
+              hostname: url.hostname,
+              port: url.port,
+              pathname: "/api/media/file/*",
+            },
+          ]
+        : false,
+    externalFileHeaderFilter: (headers, context): Record<string, string> => {
+      if (!context) return {};
+      const target = new URL(context.url);
+      if (
+        target.origin !== url.origin ||
+        !/^\/api\/media\/file\/[^/]+$/.test(target.pathname)
+      )
+        return {};
+      return {
+        ...(headers.cookie
+          ? { cookie: headers.cookie, origin: url.origin }
+          : {}),
+        ...(headers.authorization
+          ? { authorization: headers.authorization }
+          : {}),
+      };
+    },
   };
 }

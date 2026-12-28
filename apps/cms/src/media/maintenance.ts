@@ -1,3 +1,4 @@
+import { MediaError } from "./errors";
 import type { Collection, ObjectId } from "mongodb";
 import {
   mediaObjectKey,
@@ -57,7 +58,7 @@ export async function backfill(
     { $set: { imageVariants } },
   );
   if (result.matchedCount !== 1)
-    throw new Error("Media changed during backfill");
+    throw new MediaError("Media changed during backfill");
   return plan ? "generated" : "cleared";
 }
 
@@ -69,13 +70,13 @@ export async function verify(doc: MediaRecord, store: MediaStore) {
   const manifest = readImageManifest(doc.imageVariants);
   if (plan) {
     if (!manifest || !matchesPlan(plan, manifest))
-      throw new Error("Missing, incomplete or stale image manifest");
+      throw new MediaError("Missing, incomplete or stale image manifest");
     for (const variant of manifest.variants) {
       if (checksum(await store.read(variant.key)) !== variant.sha256)
-        throw new Error("Derivative checksum mismatch");
+        throw new MediaError("Derivative checksum mismatch");
     }
   } else if (doc.imageVariants != null)
-    throw new Error("Unexpected image manifest");
+    throw new MediaError("Unexpected image manifest");
   for (const size of Object.values(doc.sizes ?? {})) {
     if (size?.filename) await store.read(mediaObjectKey(doc, size.filename));
   }
@@ -92,6 +93,6 @@ export async function referencedKeys(
       if (size?.filename) keys.add(mediaObjectKey(doc, size.filename));
     }
   }
-  if (!keys.size) throw new Error("No media records");
+  if (!keys.size) throw new MediaError("No media records");
   return keys;
 }
