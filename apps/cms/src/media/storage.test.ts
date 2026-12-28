@@ -6,7 +6,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { S3Client } from "@aws-sdk/client-s3";
 import { copySource, runtimeStorage, targetStorage } from "./storage";
-import { copyObject, listObjects } from "./copy";
+import { spawnSync } from "node:child_process";
+import { ObjectId } from "mongodb";
+import { referencedKeys } from "./maintenance";
+import { copyObject } from "./copy";
 
 const target = {
   MEDIA_STORAGE_ENDPOINT: "https://fly.storage.tigris.dev",
@@ -143,7 +146,7 @@ test("dry runs, interrupted writes, retries and verification compare actual byte
   assert.equal(writes, 1);
 });
 
-test("copy checks bytes after PUT and rejects incomplete listings", async () => {
+test("copy checks bytes after PUT", async () => {
   const source = fake(async () => object("photo"));
   let stored = false;
   const target = fake(async ({ input }) => {
@@ -164,13 +167,6 @@ test("copy checks bytes after PUT and rejects incomplete listings", async () => 
       apply: true,
     }),
     /Copied object checksum mismatch/,
-  );
-  await assert.rejects(
-    listObjects(
-      fake(async () => ({ IsTruncated: true })),
-      "bucket",
-    ).next(),
-    /Incomplete/,
   );
 });
 
@@ -201,4 +197,55 @@ test("reports exclude driver details and missing sources never trigger a target 
       MEDIA_S3_BUCKET: "arn:invalid",
     }),
   );
+});
+
+test("bucket listing cannot replace the database inventory for copy or verification", () => {
+  for (const command of ["copy", "verify-copy"]) {
+    const result = spawnSync(
+      process.execPath,
+      ["--import", "tsx", "src/media/cli.ts", command, "dry-run"],
+      {
+        env: { ...process.env, DATABASE_URI: "", MEDIA_COPY_SCOPE: "bucket" },
+        encoding: "utf8",
+      },
+    );
+    assert.equal(result.status, 1);
+    assert.match(result.stdout, /Only MEDIA_COPY_SCOPE=referenced/);
+  }
+});
+
+test("stale target bytes cannot hide a missing AWS original or saved size", async () => {
+  const keys = await referencedKeys([
+    {
+      _id: new ObjectId(),
+      updatedAt: new Date(),
+      filename: "photo.png",
+      sizes: { mini: { filename: "mini.png" } },
+    },
+  ]);
+  for (const missing of ["photo.png", "mini.png"]) {
+    const source = fake(async ({ input }) => {
+      if (input.Key === missing)
+        throw Object.assign(new Error("missing AWS object"), {
+          name: "NoSuchKey",
+        });
+      return object("original");
+    });
+    const destination = fake(async ({ input }) =>
+      object(input.Key === missing ? "stale" : "original"),
+    );
+    for (const verifyOnly of [false, true])
+      await assert.rejects(async () => {
+        for (const key of keys)
+          await copyObject({
+            source,
+            target: destination,
+            sourceBucket: "old",
+            targetBucket: "new",
+            key,
+            apply: false,
+            verifyOnly,
+          });
+      }, /missing AWS object/);
+  }
 });

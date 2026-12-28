@@ -26,6 +26,7 @@ RUN apt-get update -qq && \
 
 # Install node modules
 COPY --link package.json pnpm-lock.yaml pnpm-workspace.yaml ./
+COPY --link patches patches
 COPY --link apps/frontend/package.json apps/frontend/
 COPY --link libs/shared/package.json libs/shared/
 COPY --link libs/payload-types/package.json libs/payload-types/

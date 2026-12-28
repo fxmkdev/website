@@ -1,3 +1,4 @@
+import { trackMutation } from "./writers";
 import { readFile } from "node:fs/promises";
 import type { CollectionBeforeChangeHook, UploadConfig } from "payload";
 import { mediaObjectKey } from "@fxmk/payload-types/media";
@@ -33,7 +34,10 @@ export function optimizeMedia(store?: MediaStore): CollectionBeforeChangeHook {
         : req.file.data
       : await store.read(mediaObjectKey(originalDoc));
     const plan = await planImage(input, point);
-    if (plan) data.imageVariants = await encodeImage(input, plan, store.write);
+    if (plan)
+      data.imageVariants = await encodeImage(input, plan, (...args) =>
+        trackMutation(req, () => store.write(...args)),
+      );
     return data;
   };
 }

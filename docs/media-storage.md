@@ -68,13 +68,13 @@ media inventory dry-run
 media copy dry-run
 ```
 
-3. Review keys before publishing anything. By default inventory, copy and
+3. Review keys before publishing anything. Inventory, copy and
    verify-copy use all media records, deduplicating originals and every named
    Payload size under the saved prefix and `_objectKey`. An empty inventory,
-   missing source or conflicting target fails the run. Only use the optional
-   `MEDIA_COPY_SCOPE=bucket` for copy and verify-copy after separately reviewing
-   **every** AWS key for public release. It includes unreferenced objects.
-   The `optimized/` namespace is reserved. Use the same scope for both steps.
+   missing source or conflicting target fails the run. Both copy commands
+   reject any scope other than `referenced`. This avoids copying unreferenced
+   objects and ensures a stale target cannot mask a missing AWS original or
+   size. The `optimized/` namespace is reserved.
 4. In the same shell, pause writes and migrate. A pause persists across
    process restarts and provider changes. If active writers are draining,
    rerun pause until successful. Reads continue. The separate environment
@@ -83,6 +83,16 @@ media copy dry-run
 
 ```sh
 media pause apply
+media inventory dry-run
+media copy dry-run
+```
+
+5. Compare the paused inventory and dry run with the earlier review. Investigate
+   any additions, removals or changed checksums. Confirm every final key is
+   suitable for public delivery **before** running the following commands.
+   Leave writes paused throughout.
+
+```sh
 media copy apply
 media verify-copy dry-run
 media backfill dry-run
@@ -90,7 +100,7 @@ media backfill apply
 media verify dry-run
 ```
 
-5. Stop on any failure. The pause remains in place. Rerun the failed step
+6. Stop on any failure. The pause remains in place. Rerun the failed step
    after resolving the cause, then repeat verification. Copy compares SHA-256
    of downloaded bytes, conditionally creates missing objects, reads them
    back and refuses conflicting bytes. Multipart ETags are ignored. No
@@ -102,7 +112,7 @@ media verify dry-run
    objects, run `MEDIA_REGENERATE_ALL=true media backfill apply` then verify.
    Verification checks recipe completeness, focal points, original and
    derivative hashes, and the presence of every referenced legacy size.
-6. Keep writes paused through the separate frontend and configuration rollout.
+7. Keep writes paused through the separate frontend and configuration rollout.
    Verify public URLs for originals, thumbnails, crops, icons, video and
    social previews. Check admin previews and all active CMS versions.
    Remove migration-only credentials. Unset any environment pause on all
@@ -119,9 +129,13 @@ Do not switch to a stale AWS copy.
 
 The database's `media-maintenance` document with ID `media` tracks writers
 through commit or rollback and admits one exclusive migration job at a time.
-Claims do not expire. After a crash, stop and reconcile the recorded machine,
-process and outstanding requests before an operator clears a confirmed stale
-claim. Never clear one based on age. Future ACL retirement must coordinate
+Payload's cloud hooks may reject before sibling PUTs or deletes settle. The
+version-specific pnpm patch for `@payloadcms/storage-s3` exposes the adapter
+so the CMS can track those calls through completion. Recheck the patch and
+writer tests on Payload upgrades. Failed requests with unknown storage
+outcomes retain their claims. Claims do not expire. After a crash, stop and
+reconcile the recorded machine, process and outstanding requests before an
+operator clears a confirmed stale claim. Never clear one based on age. Future ACL retirement must coordinate
 with these writers, recheck all references, reactivate reused keys and verify
 at least 14 days of private access before deletion. This version performs no
 retirement or cleanup.
@@ -153,6 +167,7 @@ and backfill when changing geometry or encoder settings.
 | icon | PNG | 96, 180, 192, 512 square |
 
 Photo and social sizes are capped at source resolution after EXIF orientation
-and focal cropping. Use actual dimensions. Only PNG icons upscale to the
-exact advertised size. Choose a sufficiently large static raster for the
-favicon and keep separate SVG and ICO originals.
+and focal cropping. Natural WebP outputs also fit within 16,383 pixels on each
+axis. Use actual dimensions. Only PNG icons upscale to the exact advertised
+size. Choose a sufficiently large static raster for the favicon and keep
+separate SVG and ICO originals.

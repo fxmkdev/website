@@ -5,7 +5,7 @@ import { appendFile } from "node:fs/promises";
 import { isAbsolute } from "node:path";
 
 import { coordination } from "./coordination";
-import { copyObject, listObjects } from "./copy";
+import { copyObject } from "./copy";
 import {
   referencedKeys,
   backfill,
@@ -25,23 +25,16 @@ async function report(data: object) {
   if (reportPath) await appendFile(reportPath, line, { mode: 0o600 });
 }
 
-async function* copyKeys(db: Db, reader: S3Client, bucket: string) {
-  const scope = process.env.MEDIA_COPY_SCOPE ?? "referenced";
-  if (scope === "referenced") {
-    yield* await referencedKeys(db.collection<MediaRecord>("media").find({}));
-  } else if (scope === "bucket") {
-    for await (const object of listObjects(reader, bucket)) yield object.Key!;
-  } else throw new MediaError("Invalid MEDIA_COPY_SCOPE");
-}
-
 async function copy(db: Db) {
   const target = targetStorage();
   const source = copySource(target);
   const reader = new S3Client(source.config);
   const writer = new S3Client(target.config);
   try {
-    let count = 0;
-    for await (const key of copyKeys(db, reader, source.bucket)) {
+    const keys = await referencedKeys(
+      db.collection<MediaRecord>("media").find({}),
+    );
+    for (const key of keys) {
       current = { key };
       await report(
         await copyObject({
@@ -54,9 +47,7 @@ async function copy(db: Db) {
           verifyOnly: command === "verify-copy",
         }),
       );
-      count++;
     }
-    if (!count) throw new MediaError("Empty source");
   } finally {
     reader.destroy();
     writer.destroy();
@@ -128,6 +119,11 @@ if (
   process.exitCode = 1;
 } else {
   try {
+    if (
+      (command === "copy" || command === "verify-copy") &&
+      (process.env.MEDIA_COPY_SCOPE ?? "referenced") !== "referenced"
+    )
+      throw new MediaError("Only MEDIA_COPY_SCOPE=referenced is supported");
     if (reportPath && !isAbsolute(reportPath))
       throw new MediaError("Invalid settings");
 

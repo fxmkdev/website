@@ -1,3 +1,4 @@
+import { guardLocalWrites } from "./media/writers";
 // storage-adapter-import-placeholder
 import { mongooseAdapter } from "@payloadcms/db-mongodb";
 
@@ -82,6 +83,7 @@ export default buildConfig({
     declare: false,
   },
   async onInit(payload) {
+    guardLocalWrites(payload);
     if (!!process.env.E2E_TESTS_API_KEY) {
       const e2eTestApiKeys = await payload.find({
         collection: "api-keys",

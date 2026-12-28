@@ -1,3 +1,4 @@
+import { guardStorage } from "../media/writers";
 import { runtimeStorage } from "../media/storage";
 import { formBuilderPlugin } from "@payloadcms/plugin-form-builder";
 import { nestedDocsPlugin } from "@payloadcms/plugin-nested-docs";
@@ -106,5 +107,6 @@ export const plugins: Plugin[] = [
       media: true,
     },
     ...runtimeStorage(),
+    wrapAdapter: guardStorage,
   }),
 ];

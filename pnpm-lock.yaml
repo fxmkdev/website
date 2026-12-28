@@ -13,6 +13,9 @@ overrides:
   semver@6: 6.3.2
   semver@7: 7.8.6
 
+patchedDependencies:
+  '@payloadcms/storage-s3@3.97.0': 5ef8abdbc8cad6142e26e85d0559bdf2264bcb15d2ccf89f9e1a7a0c9d9a703d
+
 importers:
 
   .:
@@ -68,7 +71,7 @@ importers:
         version: 3.97.0(@faceless-ui/modal@3.0.0(react-dom@19.2.9(react@19.2.9))(react@19.2.9))(@faceless-ui/scroll-info@2.0.0(react-dom@19.2.9(react@19.2.9))(react@19.2.9))(@payloadcms/next@3.97.0(@types/react@19.2.15)(graphql@16.10.0)(monaco-editor@0.52.2)(next@16.4.6(@babel/core@7.29.13)(@playwright/test@1.60.0)(@types/node@26.6.6)(babel-plugin-macros@3.1.0)(react-dom@19.2.9(react@19.2.9))(react@19.2.9)(sass@1.77.4))(payload@3.97.0(graphql@16.10.0)(typescript@6.0.3))(react-dom@19.2.9(react@19.2.9))(react@19.2.9)(typescript@6.0.3))(@types/react@19.2.15)(monaco-editor@0.52.2)(next@16.4.6(@babel/core@7.29.13)(@playwright/test@1.60.0)(@types/node@26.6.6)(babel-plugin-macros@3.1.0)(react-dom@19.2.9(react@19.2.9))(react@19.2.9)(sass@1.77.4))(payload@3.97.0(graphql@16.10.0)(typescript@6.0.3))(react-dom@19.2.9(react@19.2.9))(react@19.2.9)(typescript@6.0.3)(yjs@13.6.24)
       '@payloadcms/storage-s3':
         specifier: ^3.97.0
-        version: 3.97.0(@types/react@19.2.15)(monaco-editor@0.52.2)(next@16.4.6(@babel/core@7.29.13)(@playwright/test@1.60.0)(@types/node@26.6.6)(babel-plugin-macros@3.1.0)(react-dom@19.2.9(react@19.2.9))(react@19.2.9)(sass@1.77.4))(payload@3.97.0(graphql@16.10.0)(typescript@6.0.3))(react-dom@19.2.9(react@19.2.9))(react@19.2.9)(typescript@6.0.3)
+        version: 3.97.0(patch_hash=5ef8abdbc8cad6142e26e85d0559bdf2264bcb15d2ccf89f9e1a7a0c9d9a703d)(@types/react@19.2.15)(monaco-editor@0.52.2)(next@16.4.6(@babel/core@7.29.13)(@playwright/test@1.60.0)(@types/node@26.6.6)(babel-plugin-macros@3.1.0)(react-dom@19.2.9(react@19.2.9))(react@19.2.9)(sass@1.77.4))(payload@3.97.0(graphql@16.10.0)(typescript@6.0.3))(react-dom@19.2.9(react@19.2.9))(react@19.2.9)(typescript@6.0.3)
       '@payloadcms/ui':
         specifier: ^3.97.0
         version: 3.97.0(@types/react@19.2.15)(monaco-editor@0.52.2)(next@16.4.6(@babel/core@7.29.13)(@playwright/test@1.60.0)(@types/node@26.6.6)(babel-plugin-macros@3.1.0)(react-dom@19.2.9(react@19.2.9))(react@19.2.9)(sass@1.77.4))(payload@3.97.0(graphql@16.10.0)(typescript@6.0.3))(react-dom@19.2.9(react@19.2.9))(react@19.2.9)(typescript@6.0.3)
@@ -6841,7 +6844,7 @@ snapshots:
       - utf-8-validate
       - yjs
 
-  '@payloadcms/storage-s3@3.97.0(@types/react@19.2.15)(monaco-editor@0.52.2)(next@16.4.6(@babel/core@7.29.13)(@playwright/test@1.60.0)(@types/node@26.6.6)(babel-plugin-macros@3.1.0)(react-dom@19.2.9(react@19.2.9))(react@19.2.9)(sass@1.77.4))(payload@3.97.0(graphql@16.10.0)(typescript@6.0.3))(react-dom@19.2.9(react@19.2.9))(react@19.2.9)(typescript@6.0.3)':
+  '@payloadcms/storage-s3@3.97.0(patch_hash=5ef8abdbc8cad6142e26e85d0559bdf2264bcb15d2ccf89f9e1a7a0c9d9a703d)(@types/react@19.2.15)(monaco-editor@0.52.2)(next@16.4.6(@babel/core@7.29.13)(@playwright/test@1.60.0)(@types/node@26.6.6)(babel-plugin-macros@3.1.0)(react-dom@19.2.9(react@19.2.9))(react@19.2.9)(sass@1.77.4))(payload@3.97.0(graphql@16.10.0)(typescript@6.0.3))(react-dom@19.2.9(react@19.2.9))(react@19.2.9)(typescript@6.0.3)':
     dependencies:
       '@aws-sdk/client-s3': 3.1048.0
       '@aws-sdk/lib-storage': 3.1048.0(@aws-sdk/client-s3@3.1048.0)

@@ -17,6 +17,7 @@ ENV CI=true
 
 # Install dependencies
 COPY --link package.json pnpm-lock.yaml pnpm-workspace.yaml ./
+COPY --link patches patches
 COPY --link apps/cms/package.json apps/cms/
 COPY --link libs/shared/package.json libs/shared/
 COPY --link libs/payload-types/package.json libs/payload-types/

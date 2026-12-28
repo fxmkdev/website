@@ -1,43 +1,11 @@
 import { MediaError } from "./errors";
 import {
   GetObjectCommand,
-  ListObjectsV2Command,
   PutObjectCommand,
   type S3Client,
 } from "@aws-sdk/client-s3";
 import { checksum } from "./optimize";
 
-export async function* listObjects(
-  client: S3Client,
-  bucket: string,
-  prefix?: string,
-) {
-  let token: string | undefined;
-  const seen = new Set<string>();
-  do {
-    const page = await client.send(
-      new ListObjectsV2Command({
-        Bucket: bucket,
-        Prefix: prefix,
-        ContinuationToken: token,
-      }),
-    );
-    if (
-      typeof page.IsTruncated !== "boolean" ||
-      (page.KeyCount != null &&
-        page.KeyCount !== (page.Contents?.length ?? 0)) ||
-      page.IsTruncated !== Boolean(page.NextContinuationToken) ||
-      (page.NextContinuationToken && seen.has(page.NextContinuationToken))
-    )
-      throw new MediaError("Incomplete storage listing");
-    for (const object of page.Contents ?? []) {
-      if (!object.Key) throw new MediaError("Missing object key");
-      yield object;
-    }
-    token = page.NextContinuationToken;
-    if (token) seen.add(token);
-  } while (token);
-}
 export async function readObject(
   client: S3Client,
   bucket: string,

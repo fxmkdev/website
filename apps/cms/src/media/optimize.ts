@@ -147,6 +147,24 @@ export type WriteVariant = (
   sha256: string,
 ) => Promise<void>;
 
+// Sharp's WebP encoder limits each dimension, including the unconstrained
+// height of natural images. Cap width before deduplication and key generation.
+const webpLimit = 16383;
+function outputSize(
+  { width, height }: ReturnType<typeof cropRegion>,
+  { format, ratio, width: target }: Recipe,
+) {
+  if (format === "png") return { w: target, h: target };
+  if (ratio) {
+    const w = Math.min(width, target);
+    return { w, h: Math.min(height, Math.max(1, Math.round(w / ratio))) };
+  }
+  const maxWidth = Math.max(1, Math.floor((webpLimit * width) / height));
+  const w = Math.min(width, target, maxWidth, webpLimit);
+  const h = Math.min(webpLimit, Math.max(1, Math.round((w * height) / width)));
+  return { w, h };
+}
+
 export async function planImage(input: Buffer, point: Point) {
   const metadata = await sharp(input).metadata();
   if (!canOptimizeImage(input, metadata)) return null;
@@ -159,35 +177,27 @@ export async function planImage(input: Buffer, point: Point) {
     focalY: point.y,
   };
   const seen = new Set<string>();
-  const outputs = recipes.flatMap(
-    ({ preset, width: target, ratio, format }) => {
-      const region = cropRegion(width, height, ratio, point);
-      // Icons are advertised with exact dimensions by HTML and the web manifest.
-      const w = format === "png" ? target : Math.min(region.width, target);
-      const h = ratio
-        ? Math.min(
-            format === "png" ? target : region.height,
-            Math.max(1, Math.round(w / ratio)),
-          )
-        : Math.max(1, Math.round((w * region.height) / region.width));
-      const identity = `${preset}-${w}x${h}`;
-      if (seen.has(identity)) return [];
-      seen.add(identity);
-      const variant = (sha256: string): ImageVariant => {
-        const details: Omit<ImageVariant, "key"> = {
-          preset,
-          width: w,
-          height: h,
-          mimeType: `image/${format}`,
-          focalX: region.focalX,
-          focalY: region.focalY,
-          sha256,
-        };
-        return { ...details, key: variantKey(header, details) };
+  const outputs = recipes.flatMap((recipe) => {
+    const { preset, ratio, format } = recipe;
+    const region = cropRegion(width, height, ratio, point);
+    const { w, h } = outputSize(region, recipe);
+    const identity = `${preset}-${w}x${h}`;
+    if (seen.has(identity)) return [];
+    seen.add(identity);
+    const variant = (sha256: string): ImageVariant => {
+      const details: Omit<ImageVariant, "key"> = {
+        preset,
+        width: w,
+        height: h,
+        mimeType: `image/${format}`,
+        focalX: region.focalX,
+        focalY: region.focalY,
+        sha256,
       };
-      return [{ region, format, w, h, variant }];
-    },
-  );
+      return { ...details, key: variantKey(header, details) };
+    };
+    return [{ region, format, w, h, variant }];
+  });
   return { ...header, outputs };
 }
 

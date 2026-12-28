@@ -1,3 +1,5 @@
+import { registerWriter, finishStandalone } from "./writers";
+import type { PayloadRequest } from "payload";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import sharp from "sharp";
@@ -116,8 +118,23 @@ test("upload hooks protect manifests, skip metadata, regenerate focal edits and 
       writes++;
     },
   });
-  const save = (data: object, file?: object) =>
-    hook({ data, originalDoc, req: { file } } as Parameters<typeof hook>[0]);
+  const db = {
+    collection: () => ({ updateOne: async () => ({ matchedCount: 1 }) }),
+  };
+  const save = async (data: object, file?: object) => {
+    const req = {
+      file,
+      payload: { db: { connection: { db } } },
+    } as unknown as PayloadRequest;
+    await registerWriter(req);
+    try {
+      return await hook({ data, originalDoc, req } as Parameters<
+        typeof hook
+      >[0]);
+    } finally {
+      await finishStandalone(req);
+    }
+  };
   assert.deepEqual(
     (await save({ imageVariants: "forged" })).imageVariants,
     originalDoc.imageVariants,
@@ -183,4 +200,26 @@ test("focal refetches send credentials only to the configured CMS file route", (
     {},
   );
   assert.deepEqual(request(origin + "/api/users"), {});
+});
+
+test("very tall PNGs produce bounded, deduplicated natural WebP images", async () => {
+  const input = await sharp({
+    create: { width: 100, height: 20000, channels: 3, background: "blue" },
+  })
+    .png()
+    .toBuffer();
+  const plan = await planImage(input, normalizePoint());
+  assert.ok(plan);
+  const manifest = await encodeImage(input, plan, async (key, data) => {
+    const { width, height } = await sharp(data).metadata();
+    assert.ok(key.includes(`${width}x${height}-`));
+    assert.ok(height <= 16383);
+  });
+  const natural = manifest.variants.filter(
+    ({ preset }) => preset === "natural",
+  );
+  assert.equal(natural.length, 1);
+  assert.equal(natural[0].height, 200 * natural[0].width);
+  assert.ok(natural[0].height > 16000);
+  assert.ok(readImageManifest(manifest));
 });
