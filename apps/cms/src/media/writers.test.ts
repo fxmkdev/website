@@ -1,77 +1,9 @@
+import sharp from "sharp";
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { Db } from "mongodb";
-import { BasePayload, type PayloadRequest, type Config } from "payload";
-import { s3Storage } from "@payloadcms/storage-s3";
-import { Media } from "../collections/Media";
-import { coordination } from "./coordination";
-import {
-  guardLocalWrites,
-  guardStorage,
-  registerWriter,
-  finishStandalone,
-  isMediaWrite,
-} from "./writers";
+import { fixture, lifecycle, deferred } from "./writer-test-utils";
+import { registerWriter, finishWriter, isMediaWrite } from "./writers";
 
-function deferred() {
-  let resolve!: () => void;
-  const promise = new Promise<void>((done) => {
-    resolve = done;
-  });
-  return { promise, resolve };
-}
-
-function fixture() {
-  const writers = new Set<string>();
-  let paused: string | undefined, job: string | undefined;
-  const collection = {
-    async updateOne(
-      query: Record<string, unknown>,
-      change: Record<string, Record<string, string>>,
-    ) {
-      const unavailable = { matchedCount: 0 };
-      if (change.$push) {
-        assert.deepEqual(query.paused, { $exists: false });
-        assert.deepEqual(query.job, { $exists: false });
-        if (paused || job) return unavailable;
-        writers.add(change.$push.writers);
-      }
-      if (change.$pull) assert.ok(writers.delete(change.$pull.writers));
-      if (change.$set || change.$unset?.paused === "") {
-        assert.deepEqual(query.writers, { $size: 0 });
-        assert.deepEqual(query.job, { $exists: false });
-        if (writers.size || query.paused !== paused || job) return unavailable;
-        if (change.$set) job = change.$set.job;
-        else paused = undefined;
-      }
-      if (change.$unset?.job === "") {
-        assert.equal(job, query.job);
-        job = undefined;
-      }
-      return { matchedCount: 1 };
-    },
-    async findOneAndUpdate(
-      _query: object,
-      update: { $set: { paused: string } },
-    ) {
-      paused = update.$set.paused;
-      return { writers: [...writers], job };
-    },
-  };
-  const db = { collection: () => collection } as unknown as Db;
-  const adapter = {
-    connection: { db },
-    commitTransaction: async () => {
-      assert.ok(writers.size);
-    },
-    rollbackTransaction: async () => {
-      assert.ok(writers.size);
-    },
-  };
-  const request = (transactionID?: string) =>
-    ({ payload: { db: adapter }, transactionID }) as unknown as PayloadRequest;
-  return { gate: coordination(db), writers, request };
-}
 test("pause drains standalone writers across storage changes and excludes concurrent jobs", async () => {
   const { gate, request } = fixture();
   for (const op of [
@@ -89,7 +21,7 @@ test("pause drains standalone writers across storage changes and excludes concur
   await registerWriter(req);
   await assert.rejects(gate.pause("target"), /waiting/);
   await assert.rejects(registerWriter(request()), /paused/);
-  await finishStandalone(req);
+  await finishWriter(req);
   await gate.pause("target");
   await assert.rejects(gate.claim("copy", "other"));
   const release = await gate.claim("copy", "target");
@@ -98,90 +30,24 @@ test("pause drains standalone writers across storage changes and excludes concur
   await release();
   await gate.resume("target");
   await registerWriter(req);
-  await finishStandalone(req);
+  await finishWriter(req);
 });
 test("nested writes keep one claim until the outer transaction commits or rolls back", async () => {
   const { request, writers } = fixture();
   const req = request("outer");
-  await Promise.all([registerWriter(req), registerWriter(req)]);
-  await finishStandalone(req);
+  const nested = request("outer");
+  await Promise.all([registerWriter(req), registerWriter(nested)]);
+  await finishWriter(nested);
+  await finishWriter(req);
   assert.equal(writers.size, 1);
   await req.payload.db.commitTransaction("outer");
   assert.equal(writers.size, 0);
-  await registerWriter(request("inner"));
+  const inner = request("inner");
+  await registerWriter(inner);
+  await finishWriter(inner);
   await req.payload.db.rollbackTransaction("inner");
   assert.equal(writers.size, 0);
 });
-
-// Exercise the installed cloud hooks and Payload Local API with only storage
-// and database IO substituted. No REST routeError handler participates.
-async function lifecycle(mutate: (filename: string) => Promise<void>) {
-  const { gate, request, writers } = fixture();
-  const plugin = s3Storage({
-    bucket: "fixture",
-    config: { region: "auto" },
-    collections: { media: true },
-    wrapAdapter: (adapter) =>
-      guardStorage({
-        ...adapter,
-        async handleUpload({ file, data }) {
-          await mutate(file.filename);
-          return data;
-        },
-        async handleDelete({ filename }) {
-          await mutate(filename);
-        },
-      }),
-  });
-  const config = await plugin({ collections: [Media] } as Config);
-  const collection = {
-    ...config.collections![0],
-    fields: [],
-    flattenedFields: [],
-    lockDocuments: false,
-  };
-  const payload = new BasePayload();
-  const doc = {
-    id: "one",
-    filename: "original.jpg",
-    mimeType: "image/jpeg",
-    sizes: { thumbnail: { filename: "small.jpg", mimeType: "image/jpeg" } },
-  };
-  const req = {
-    ...request(),
-    context: {},
-    query: {},
-    i18n: { t: () => "" },
-    payload,
-    file: { data: Buffer.from("image") },
-    payloadUploadSizes: { thumbnail: Buffer.from("small") },
-  } as unknown as PayloadRequest;
-  const db = {
-    ...request().payload.db,
-    beginTransaction: async () => null,
-    findOne: async () => doc,
-    updateOne: async () => doc,
-  };
-  Object.assign(payload, {
-    db,
-    config: { ...config, upload: {} },
-    collections: { media: { config: collection } },
-    logger: { error: () => {} },
-  });
-  guardLocalWrites(payload);
-  const change = collection.hooks!.afterChange!.at(-1)!;
-  const remove = collection.hooks!.afterDelete!.at(-1)!;
-  return {
-    gate,
-    writers,
-    req,
-    payload,
-    db,
-    upload: async () =>
-      change({ req, doc, operation: "create" } as Parameters<typeof change>[0]),
-    remove: async () => remove({ req, doc } as Parameters<typeof remove>[0]),
-  };
-}
 
 test("standalone Local API lookup failure releases without routeError", async () => {
   const { gate, payload, req, db, writers } = await lifecycle(async () => {});
@@ -218,9 +84,10 @@ test("cloud upload and delete failures wait for sibling requests before releasin
       await registerWriter(req);
       if (op === "upload") await assert.rejects(upload(), /denied/);
       else await remove(); // Payload logs and swallows delete failures.
+      if (transaction) await finishWriter(req);
       const release = transaction
         ? req.payload.db.rollbackTransaction("outer")
-        : finishStandalone(req);
+        : finishWriter(req);
       await new Promise<void>((resolve) => setImmediate(resolve));
       assert.equal(writers.size, 1);
       await assert.rejects(gate.pause("target"), /waiting/);
@@ -236,7 +103,7 @@ test("unknown storage outcome blocks a subsequent pause for reconciliation", asy
   });
   await registerWriter(req);
   await remove();
-  await assert.rejects(finishStandalone(req), /retained/);
+  await assert.rejects(finishWriter(req), /retained/);
   await assert.rejects(gate.pause("target"), /waiting/);
 });
 
@@ -264,7 +131,139 @@ test("standalone metadata save reuses its outer writer during pause, even on fai
     else await operation;
     assert.ok(updated);
     assert.equal(writers.size, 1);
-    await finishStandalone(req);
+    await finishWriter(req);
     await gate.pause("target");
   }
+});
+
+test("standalone duplicate and restore failures release create and restore claims", async () => {
+  const { payload, db, gate, req, writers } = await lifecycle(async () => {});
+  const options = { collection: "media" as const, id: "missing", req };
+  Object.assign(db, {
+    async findOne() {
+      assert.equal(writers.size, 1);
+      return null;
+    },
+    async findVersions() {
+      assert.equal(writers.size, 1);
+      return { docs: [] };
+    },
+  });
+  await assert.rejects(payload.duplicate(options), { status: 404 });
+  assert.equal(writers.size, 0);
+  await assert.rejects(payload.restoreVersion(options), { status: 404 });
+  await gate.pause("target");
+});
+
+test("overlapping Local API failures share one writer until both calls settle", async () => {
+  const { payload, db, gate, req, writers } = await lifecycle(async () => {});
+  let lookups = 0;
+  const delayed = deferred();
+  db.findOne = async () => {
+    assert.equal(writers.size, 1);
+    if (++lookups === 1) await delayed.promise;
+    throw new Error("lookup failed");
+  };
+  const remove = () => payload.delete({ collection: "media", id: "one", req });
+  const first = assert.rejects(remove(), /lookup failed/);
+  await assert.rejects(remove(), /lookup failed/);
+  assert.equal(lookups, 2);
+  assert.equal(writers.size, 1);
+  await assert.rejects(gate.pause("target"), /waiting/);
+  delayed.resolve();
+  await first;
+  await gate.pause("target");
+  assert.equal(writers.size, 0);
+  await Promise.all([
+    assert.rejects(remove(), /paused/),
+    assert.rejects(remove(), /paused/),
+  ]);
+  assert.equal(lookups, 2);
+  await gate.resume("target");
+  await assert.rejects(remove(), /lookup failed/);
+  assert.equal(writers.size, 0);
+});
+
+test("bulk file update retains its writer when a nested metadata save rolls back", async () => {
+  const events: string[] = [];
+  const { payload, db, gate, req, writers, doc } = await lifecycle(
+    async (name) => {
+      if (name === "new.png") events.push("put:" + writers.size);
+    },
+  );
+  const second = { ...doc, id: "two" };
+  let lookups = 0;
+  Object.assign(db, {
+    beginTransaction: async () => "bulk",
+    rollbackTransaction: async () => {
+      events.push("rollback:" + writers.size);
+    },
+    find: async () => ({ docs: [doc, second] }),
+    findOne: async () => {
+      if (++lookups === 1) throw new Error("metadata lookup failed");
+      return second;
+    },
+    async updateOne({ id }: { id: string }) {
+      events.push(id + ":" + writers.size);
+      if (id === "two") {
+        await assert.rejects(gate.pause("target"), /waiting/);
+        await assert.rejects(gate.claim("copy", "target"), /drain/);
+      }
+      return { id, filename: "new.png", mimeType: "image/png" };
+    },
+  });
+  const data = await sharp({
+    create: { width: 4, height: 4, channels: 3, background: "white" },
+  })
+    .png()
+    .toBuffer();
+  const result = await payload.update({
+    collection: "media",
+    where: {},
+    data: {},
+    req,
+    overrideAccess: false,
+    overwriteExistingFiles: true,
+    file: { data, name: "new.png", mimetype: "image/png", size: data.length },
+  });
+  assert.deepEqual(
+    result.errors.map(({ message }) => message),
+    ["metadata lookup failed"],
+  );
+  assert.deepEqual(events, [
+    "one:1",
+    "put:1",
+    "rollback:1",
+    "two:1",
+    "put:1",
+    "two:1",
+  ]);
+  assert.equal(result.docs.length, 1);
+  await gate.pause("target");
+});
+
+test("Local deletion cannot drain while the cloud hook has an outstanding sibling", async () => {
+  const delayed = deferred();
+  const started = deferred();
+  const { req, gate, payload, db, doc } = await lifecycle(async (name) => {
+    if (name === "original.jpg") {
+      started.resolve();
+      await delayed.promise;
+    } else {
+      throw Object.assign(new Error("denied"), {
+        $metadata: { httpStatusCode: 403 },
+      });
+    }
+  });
+  Object.assign(db, {
+    deleteOne: async () => doc,
+    deleteMany: async () => {},
+  });
+  const deletion = payload.delete({ collection: "media", id: doc.id, req });
+  await started.promise;
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  await assert.rejects(gate.pause("target"), /waiting/);
+  delayed.resolve();
+  await deletion;
+  await gate.pause("target");
 });

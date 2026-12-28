@@ -128,7 +128,10 @@ Tigris writes, pause again and reconcile those changes before rolling back.
 Do not switch to a stale AWS copy.
 
 The database's `media-maintenance` document with ID `media` tracks writers
-through commit or rollback and admits one exclusive migration job at a time.
+until both the operation and any transaction end. Bulk writes retain their
+claim if a nested update rolls back and later documents still run. Concurrent
+Local API calls on one request share admission and finish independently.
+Only one migration job can run at a time.
 Payload's cloud hooks may reject before sibling PUTs or deletes settle. The
 version-specific pnpm patch for `@payloadcms/storage-s3` exposes the adapter
 so the CMS can track those calls through completion. Recheck the patch and

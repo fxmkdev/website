@@ -7,6 +7,9 @@ import { MediaError } from "./errors";
 type Release = () => Promise<void>;
 type Owner = {
   release: Promise<Release>;
+  // Payload can roll back a transaction and still process later bulk documents.
+  // Operations and transactions therefore hold the claim independently.
+  holders: Set<object | string | number>;
   pending: Set<Promise<unknown>>;
   uncertain: boolean;
 };
@@ -15,27 +18,24 @@ const adapters = new WeakMap<Payload["db"], Owners>();
 // Payload proxies requests for bulk writes. Symbol properties follow those proxies.
 const registration = Symbol("media writer");
 type RequestWithOwner = Partial<PayloadRequest> & {
-  [registration]?: {
-    owner: Owner;
-    depth: number;
-    transaction?: string | number;
-  };
+  [registration]?: Owner;
 };
 
-const localCall = new AsyncLocalStorage<{
-  req: RequestWithOwner;
-  admitted: boolean;
-}>();
+// Each concurrent Local API invocation has its own lifetime, even on one req.
+// The top-level HTTP operation uses the request itself as its token.
+const localCall = new AsyncLocalStorage<object>();
 
 function claim(db: Payload["db"]): Owner {
   return {
     release: coordination(db.connection.db!).claim("writer"),
+    holders: new Set(),
     pending: new Set(),
     uncertain: false,
   };
 }
 
-async function drain(owner: Owner) {
+async function finish(owner: Owner, token: object | string | number) {
+  if (!owner.holders.delete(token) || owner.holders.size) return;
   // The cloud hooks use fail-fast Promise.all and afterDelete even swallows errors.
   while (owner.pending.size) await Promise.allSettled([...owner.pending]);
   if (!owner.uncertain) await (await owner.release)();
@@ -52,14 +52,14 @@ function transactionOwners(db: Payload["db"]) {
   adapters.set(db, owners);
   // Collection afterChange and afterOperation both precede the outer commit.
   for (const method of ["commitTransaction", "rollbackTransaction"] as const) {
-    const finish = db[method].bind(db);
+    const end = db[method].bind(db);
     db[method] = async (id) => {
       const key = await id;
       const owner = owners.get(key);
       owners.delete(key);
       // Keep the persistent claim on an ambiguous commit or rollback.
-      await finish(id);
-      if (owner) await drain(owner);
+      await end(id);
+      if (owner) await finish(owner, key);
     };
   }
   return owners;
@@ -79,39 +79,42 @@ export async function registerWriter(req: PayloadRequest) {
   const db = req.payload.db;
   const id = await req.transactionID;
   const request = req as RequestWithOwner;
+  const owners = id == null ? undefined : transactionOwners(db);
+  const current = request[registration];
+  const existing = id == null ? undefined : owners?.get(id);
+  if (current?.holders.size && existing && existing !== current)
+    throw new MediaError("Conflicting media transactions on one request");
+  const owner = existing ?? (current?.holders.size ? current : claim(db));
+  const token = localCall.getStore() ?? req;
+
+  // Publish the pending claim before yielding. Every joiner awaits admission.
+  request[registration] = owner;
+  owner.holders.add(token);
   if (id != null) {
-    const owners = transactionOwners(db);
-    const owner = owners.get(id) ?? claim(db);
-    owners.set(id, owner);
-    try {
-      await owner.release;
-    } catch (error) {
-      owners.delete(id);
-      throw error;
-    }
-    request[registration] = { owner, depth: 0, transaction: id };
-    return;
+    owners?.set(id, owner);
+    owner.holders.add(id);
   }
-  const existing = request[registration];
-  if (existing && existing.transaction === undefined) {
-    existing.depth++;
-  } else {
-    const owner = claim(db);
+  try {
     await owner.release;
-    request[registration] = { owner, depth: 1 };
+  } catch (error) {
+    if (request[registration] === owner) delete request[registration];
+    if (id != null && owners?.get(id) === owner) owners.delete(id);
+    owner.holders.clear();
+    throw error;
   }
-  const call = localCall.getStore();
-  if (call?.req === req) call.admitted = true;
 }
 
-export async function finishStandalone(req: RequestWithOwner) {
-  const call = localCall.getStore();
-  if (call?.req === req) call.admitted = false;
-  const current = req[registration];
-  if (!current || current.transaction !== undefined || --current.depth > 0)
-    return;
-  delete req[registration];
-  await drain(current.owner);
+export async function finishWriter(req: RequestWithOwner) {
+  if (localCall.getStore()) return;
+  await releaseOperation(req, req);
+}
+
+async function releaseOperation(req: RequestWithOwner, token: object) {
+  const owner = req[registration];
+  if (!owner) return;
+  await finish(owner, token);
+  if (!owner.holders.size && req[registration] === owner)
+    delete req[registration];
 }
 
 // Local API failures bypass both afterOperation and the REST route's afterError.
@@ -124,27 +127,28 @@ function guardLocalMethod<T extends (...args: never[]) => unknown>(
       if (options.collection !== "media")
         return Reflect.apply(target, thisArg, [options]);
       const req: RequestWithOwner = options.req ?? {};
-      const call = { req, admitted: false };
-      const nested = req[registration]?.depth && req.context?.skipCloudStorage;
+      const nested =
+        req[registration]?.holders.size && req.context?.skipCloudStorage;
       const args = {
         ...options,
         req,
         ...(nested ? { disableTransaction: true } : {}),
       };
-      try {
-        return await localCall.run(call, () =>
-          Reflect.apply(target, thisArg, [args]),
-        );
-      } finally {
-        if (call.admitted)
-          await localCall.run(call, () => finishStandalone(req));
-      }
+      const token = {};
+      return localCall.run(token, async () => {
+        try {
+          return await Reflect.apply(target, thisArg, [args]);
+        } finally {
+          await releaseOperation(req, token);
+        }
+      });
     },
   });
 }
 
 export function guardLocalWrites(payload: Payload) {
   payload.create = guardLocalMethod(payload.create);
+  payload.duplicate = guardLocalMethod(payload.duplicate);
   payload.update = guardLocalMethod(payload.update);
   payload.delete = guardLocalMethod(payload.delete);
   payload.restoreVersion = guardLocalMethod(payload.restoreVersion);
@@ -154,8 +158,8 @@ export function trackMutation<T>(
   req: RequestWithOwner,
   work: () => T | Promise<T>,
 ): Promise<T> {
-  const owner = req[registration]?.owner;
-  if (!owner) throw new MediaError("Missing media writer");
+  const owner = req[registration];
+  if (!owner?.holders.size) throw new MediaError("Missing media writer");
   const pending = Promise.resolve().then(work);
   owner.pending.add(pending);
   pending.then(

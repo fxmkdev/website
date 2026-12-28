@@ -2,11 +2,7 @@ import { APIError, type CollectionConfig } from "payload";
 import { runtimeStorage, createStore } from "../media/storage";
 import { MediaError } from "../media/errors";
 import { optimizeMedia, mediaFileFetchOptions } from "../media/hooks";
-import {
-  registerWriter,
-  finishStandalone,
-  isMediaWrite,
-} from "../media/writers";
+import { registerWriter, finishWriter, isMediaWrite } from "../media/writers";
 import { mediaImageSizes } from "@fxmk/shared";
 
 import {
@@ -38,12 +34,12 @@ export const Media: CollectionConfig = {
     ],
     afterOperation: [
       async ({ operation, req }) => {
-        if (isMediaWrite(operation)) await finishStandalone(req);
+        if (isMediaWrite(operation)) await finishWriter(req);
       },
     ],
     afterError: [
       async ({ req }) => {
-        await finishStandalone(req);
+        await finishWriter(req);
       },
     ],
     beforeChange: [

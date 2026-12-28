@@ -1,4 +1,4 @@
-import { registerWriter, finishStandalone } from "./writers";
+import { registerWriter, finishWriter } from "./writers";
 import type { PayloadRequest } from "payload";
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -132,7 +132,7 @@ test("upload hooks protect manifests, skip metadata, regenerate focal edits and 
         typeof hook
       >[0]);
     } finally {
-      await finishStandalone(req);
+      await finishWriter(req);
     }
   };
   assert.deepEqual(
