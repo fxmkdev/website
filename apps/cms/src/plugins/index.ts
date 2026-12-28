@@ -1,3 +1,5 @@
+import { guardStorage } from "../media/writers";
+import { runtimeStorage } from "../media/storage";
 import { formBuilderPlugin } from "@payloadcms/plugin-form-builder";
 import { nestedDocsPlugin } from "@payloadcms/plugin-nested-docs";
 import { redirectsPlugin } from "@payloadcms/plugin-redirects";
@@ -104,13 +106,7 @@ export const plugins: Plugin[] = [
     collections: {
       media: true,
     },
-    bucket: process.env.MEDIA_S3_BUCKET!,
-    config: {
-      credentials: {
-        accessKeyId: process.env.MEDIA_S3_ACCESS_KEY_ID!,
-        secretAccessKey: process.env.MEDIA_S3_SECRET_ACCESS_KEY!,
-      },
-      region: process.env.MEDIA_S3_REGION!,
-    },
+    ...runtimeStorage(),
+    wrapAdapter: guardStorage,
   }),
 ];

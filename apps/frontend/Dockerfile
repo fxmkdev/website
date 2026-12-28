@@ -26,6 +26,7 @@ RUN apt-get update -qq && \
 
 # Install node modules
 COPY --link package.json pnpm-lock.yaml pnpm-workspace.yaml ./
+COPY --link patches patches
 COPY --link apps/frontend/package.json apps/frontend/
 COPY --link libs/shared/package.json libs/shared/
 COPY --link libs/payload-types/package.json libs/payload-types/
@@ -46,6 +47,8 @@ RUN cd apps/frontend && ./node_modules/.bin/react-router build
 
 # Remove development dependencies
 RUN cp /tmp/frontend-package.json apps/frontend/package.json
+# Prune resolves only the frontend workspace subset, which excludes the CMS.
+RUN sed -i '/@payloadcms\/storage-s3@/d' pnpm-workspace.yaml
 RUN --mount=type=cache,id=pnpm-store,target=/pnpm/store \
     pnpm config set store-dir /pnpm/store && pnpm --dir apps/frontend prune --prod
 

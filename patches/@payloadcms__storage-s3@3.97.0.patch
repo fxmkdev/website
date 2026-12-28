@@ -1,0 +1,29 @@
+diff --git a/dist/index.d.ts b/dist/index.d.ts
+index d1fbadaea0c6acf06835b0049165f5b067f5bb2a..36e3b80b33a4b1735a6d1ac0cf056f5216e4eb80 100644
+--- a/dist/index.d.ts
++++ b/dist/index.d.ts
+@@ -3,6 +3,7 @@ import type { Plugin, UploadCollectionSlug } from 'payload';
+ import * as AWS from '@aws-sdk/client-s3';
+ import type { SignedDownloadsConfig } from './getFile.js';
+ export type S3StorageOptions = {
++    wrapAdapter?: (adapter: import('@payloadcms/plugin-cloud-storage/types').GeneratedAdapter) => import('@payloadcms/plugin-cloud-storage/types').GeneratedAdapter;
+     /**
+      * Access control list for uploaded files.
+      */
+diff --git a/dist/index.js b/dist/index.js
+index 7a4e4154e9af96dbf085a84810f9e9ad9c54e1b6..139462362e8cee0cfc4b29927b7c9737e7ff3a59 100644
+--- a/dist/index.js
++++ b/dist/index.js
+@@ -87,6 +87,12 @@ export const s3Storage = (s3StorageOptions)=>(incomingConfig)=>{
+                     })
+                 }
+             }), {});
++        if (s3StorageOptions.wrapAdapter) {
++            for (const options of Object.values(collectionsWithAdapter)) {
++                const create = options.adapter;
++                options.adapter = (args)=>s3StorageOptions.wrapAdapter(create(args));
++            }
++        }
+         // Set disableLocalStorage: true for collections specified in the plugin options
+         const config = {
+             ...incomingConfig,

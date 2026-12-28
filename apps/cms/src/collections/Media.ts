@@ -1,4 +1,8 @@
-import type { CollectionConfig } from "payload";
+import { APIError, type CollectionConfig } from "payload";
+import { runtimeStorage, createStore } from "../media/storage";
+import { MediaError } from "../media/errors";
+import { optimizeMedia, mediaFileFetchOptions } from "../media/hooks";
+import { registerWriter, finishWriter, isMediaWrite } from "../media/writers";
 import { mediaImageSizes } from "@fxmk/shared";
 
 import {
@@ -9,10 +13,48 @@ import {
 
 import { generateAltTextEndpoint } from "./generate-alt-text-endpoint";
 
+const storage = runtimeStorage();
 export const Media: CollectionConfig = {
   slug: "media",
   endpoints: [generateAltTextEndpoint],
+  hooks: {
+    beforeOperation: [
+      async ({ operation, req }) => {
+        if (!isMediaWrite(operation)) return;
+        if (process.env.MEDIA_WRITES_PAUSED === "true")
+          throw new APIError("Media editing is temporarily paused", 503);
+        try {
+          await registerWriter(req);
+        } catch (error) {
+          if (error instanceof MediaError)
+            throw new APIError(error.message, 503);
+          throw error;
+        }
+      },
+    ],
+    afterOperation: [
+      async ({ operation, req }) => {
+        if (isMediaWrite(operation)) await finishWriter(req);
+      },
+    ],
+    afterError: [
+      async ({ req }) => {
+        await finishWriter(req);
+      },
+    ],
+    beforeChange: [
+      optimizeMedia(
+        storage.publicBaseUrl !== undefined ? createStore(storage) : undefined,
+      ),
+    ],
+  },
   fields: [
+    {
+      name: "imageVariants",
+      type: "json",
+      admin: { hidden: true, readOnly: true },
+      access: { create: () => false, update: () => false },
+    },
     {
       type: "tabs",
       tabs: [
@@ -57,6 +99,9 @@ export const Media: CollectionConfig = {
     },
   ],
   upload: {
+    ...(storage.publicBaseUrl
+      ? mediaFileFetchOptions(process.env.SERVER_URL)
+      : {}),
     disableLocalStorage: true,
     mimeTypes: ["image/*", "video/*"],
     displayPreview: true,

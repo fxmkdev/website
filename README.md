@@ -72,6 +72,9 @@ and `pnpm data restore --env <environment>`. See the
 [backup CLI guide](tools/backup/README.md) for configuration, required snapshot
 paths, destructive-operation confirmation, and disposable recovery checks.
 
+See the [CMS media migration guide](docs/media-storage.md) for Tigris settings,
+image variants, write coordination and verification commands.
+
 ## Docker validation
 
 Generate Payload types before building the frontend image. Build both image
