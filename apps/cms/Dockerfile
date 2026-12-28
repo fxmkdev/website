@@ -19,12 +19,14 @@ ENV CI=true
 COPY --link package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY --link apps/cms/package.json apps/cms/
 COPY --link libs/shared/package.json libs/shared/
+COPY --link libs/payload-types/package.json libs/payload-types/
 RUN --mount=type=cache,id=pnpm-store,target=/pnpm/store \
     pnpm --filter @fxmk/cms install --frozen-lockfile --store-dir=/pnpm/store
 
 # Copy application code
 COPY --link apps/cms apps/cms
 COPY --link libs/shared libs/shared
+COPY --link libs/payload-types/src/media.ts libs/payload-types/src/media.ts
 
 # Next.js collects completely anonymous telemetry data about general usage.
 # Learn more here: https://nextjs.org/telemetry

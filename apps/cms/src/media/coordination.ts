@@ -1,0 +1,82 @@
+import { randomUUID } from "node:crypto";
+import type { Db } from "mongodb";
+
+// Scope the gate to this database across the AWS -> Tigris switch.
+// Never expire a claim on a timeout. A remote mutation could still complete.
+export function coordination(db: Db) {
+  const collection = db.collection<{
+    _id: string;
+    paused?: string;
+    job?: string;
+    writers?: string[];
+  }>("media-maintenance", {
+    writeConcern: { w: "majority" },
+    readPreference: "primary",
+  });
+  const scope = { _id: "media" };
+  const absent = { $exists: false };
+  async function initialize() {
+    await collection.updateOne(
+      scope,
+      { $setOnInsert: { writers: [] } },
+      { upsert: true },
+    );
+  }
+  async function claim(kind: "writer" | "copy" | "backfill", bucket?: string) {
+    const id = `${kind}:${process.env.FLY_MACHINE_ID ?? "local"}:${process.pid}:${randomUUID()}`;
+    const writer = kind === "writer";
+    if (writer) await initialize();
+    else if (!bucket) throw new Error("Missing target bucket");
+    const result = writer
+      ? await collection.updateOne(
+          { ...scope, paused: absent, job: absent },
+          { $push: { writers: id } },
+        )
+      : await collection.updateOne(
+          { ...scope, paused: bucket, job: absent, writers: { $size: 0 } },
+          { $set: { job: id } },
+        );
+    if (!result.matchedCount)
+      throw new Error(
+        writer
+          ? "Media editing is paused"
+          : "Pause media writes and drain all writers first",
+      );
+    return async () => {
+      const released = writer
+        ? await collection.updateOne(
+            { ...scope, writers: id },
+            { $pull: { writers: id } },
+          )
+        : await collection.updateOne(
+            { ...scope, job: id },
+            { $unset: { job: "" } },
+          );
+      if (!released.matchedCount) throw new Error("Lost media ownership");
+    };
+  }
+  async function pause(bucket: string) {
+    await initialize();
+    const row = await collection.findOneAndUpdate(
+      { ...scope, $or: [{ paused: absent }, { paused: bucket }] },
+      { $set: { paused: bucket } },
+      { returnDocument: "after" },
+    );
+    if (!row) throw new Error("Already paused for a different bucket");
+    if (row.writers?.length || row.job)
+      throw new Error(
+        "Paused, waiting for active owners. Retry pause after they drain",
+      );
+  }
+  async function resume(bucket: string) {
+    const result = await collection.updateOne(
+      { ...scope, paused: bucket, writers: { $size: 0 }, job: absent },
+      { $unset: { paused: "" } },
+    );
+    if (!result.matchedCount)
+      throw new Error(
+        "Check the target bucket and drain outstanding work before resuming",
+      );
+  }
+  return { claim, pause, resume };
+}

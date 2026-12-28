@@ -16,9 +16,14 @@
     "payload": "cross-env NODE_OPTIONS=--no-deprecation payload",
     "reinstall": "cross-env NODE_OPTIONS=--no-deprecation rm -rf node_modules && rm pnpm-lock.yaml && pnpm --ignore-workspace install",
     "start": "cross-env NODE_OPTIONS=--no-deprecation PORT=3001 node .next/standalone/apps/cms/server.js",
-    "check-format": "prettier --check ."
+    "check-format": "prettier --check .",
+    "test": "tsx --test src/media/*.test.ts",
+    "media": "tsx src/media/cli.ts"
   },
   "dependencies": {
+    "@aws-sdk/client-s3": "^3.1048.0",
+    "@aws-sdk/credential-provider-ini": "^3.973.17",
+    "@fxmk/payload-types": "workspace:../../libs/payload-types",
     "@fxmk/shared": "workspace:../../libs/shared",
     "@payloadcms/db-mongodb": "^3.97.0",
     "@payloadcms/next": "^3.97.0",
@@ -32,12 +37,14 @@
     "@payloadcms/ui": "^3.97.0",
     "cookie": "^1.1.1",
     "cross-env": "^7.0.3",
+    "mongodb": "^7.9.1",
     "next": "^16.4.6",
     "openai": "^6.38.0",
     "payload": "^3.97.0",
     "react": "~19.2.9",
     "react-dom": "~19.2.9",
-    "sharp": "^0.35.5"
+    "sharp": "^0.35.5",
+    "tsx": "^4.23.15"
   },
   "devDependencies": {
     "@eslint/compat": "^2.1.0",

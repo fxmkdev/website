@@ -7,7 +7,7 @@
     "check-format": "pnpm --filter @fxmk/frontend check-format && pnpm --filter @fxmk/cms check-format && pnpm --filter @fxmk/backup-tools check-format",
     "typecheck": "pnpm generate:types && pnpm typecheck:generated",
     "typecheck:generated": "pnpm --filter @fxmk/frontend typecheck && pnpm --filter @fxmk/backup-tools typecheck && pnpm --filter @fxmk/e2e typecheck",
-    "test": "pnpm --filter @fxmk/frontend exec vitest run && pnpm --filter @fxmk/backup-tools test",
+    "test": "pnpm --filter @fxmk/frontend exec vitest run && pnpm --filter @fxmk/backup-tools test && pnpm --filter @fxmk/cms test",
     "build": "pnpm generate:types && pnpm build:generated",
     "build:generated": "pnpm --filter @fxmk/frontend build && pnpm --filter @fxmk/cms build:generated",
     "check": "pnpm generate:types && pnpm check-format && pnpm lint && pnpm typecheck:generated && pnpm test && pnpm build:generated",

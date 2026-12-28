@@ -1,0 +1,144 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import sharp from "sharp";
+import {
+  mediaObjectKey,
+  publicMediaUrl,
+  readImageManifest,
+} from "@fxmk/payload-types/media";
+import {
+  canOptimizeImage,
+  checksum,
+  cropRegion,
+  encodeImage,
+  normalizePoint,
+  planImage,
+} from "./optimize";
+import { optimizeMedia } from "./hooks";
+
+const image = () =>
+  sharp({
+    create: { width: 28, height: 16, channels: 4, background: "transparent" },
+  });
+test("small transparent originals produce exact PNG icons, capped WebP and opaque social JPEGs", async () => {
+  const input = await image().png().toBuffer();
+  const plan = await planImage(input, normalizePoint(100, 0));
+  assert.ok(plan);
+  const manifest = await encodeImage(
+    input,
+    plan,
+    async (key, data, mime, hash) => {
+      const meta = await sharp(data).metadata();
+      assert.ok(key.includes(`${meta.width}x${meta.height}-${hash}`));
+      assert.equal(mime, "image/" + meta.format);
+      assert.equal(meta.hasAlpha, mime !== "image/jpeg");
+      assert.equal(hash, checksum(data));
+      if (meta.format !== "png")
+        assert.ok(meta.width <= 28 && meta.height <= 16);
+    },
+  );
+  assert.ok(readImageManifest(manifest));
+  assert.equal(manifest.sourceHash, checksum(input));
+  assert.deepEqual(
+    manifest.variants.filter((v) => v.preset === "icon").map((v) => v.width),
+    [96, 180, 192, 512],
+  );
+  assert.deepEqual(
+    manifest.variants
+      .filter((v) => v.mimeType === "image/jpeg")
+      .map((v) => v.preset),
+    ["opengraph", "twitter"],
+  );
+  assert.equal(
+    manifest.variants.filter((v) => v.preset === "natural").length,
+    1,
+  );
+  manifest.variants[0].key = "optimized/../other";
+  assert.equal(readImageManifest(manifest), undefined);
+});
+
+test("EXIF rotation precedes focal crops, including edge coordinates", async () => {
+  const input = await image()
+    .jpeg()
+    .withMetadata({ orientation: 6 })
+    .toBuffer();
+  const plan = await planImage(input, normalizePoint(0, 100));
+  assert.ok(plan);
+  const manifest = await encodeImage(input, plan, async () => {});
+  assert.deepEqual(
+    [manifest.variants[0].width, manifest.variants[0].height],
+    [16, 28],
+  );
+  assert.deepEqual(cropRegion(16, 28, 1, normalizePoint(0, 100)), {
+    width: 16,
+    height: 16,
+    left: 0,
+    top: 12,
+    focalX: 0,
+    focalY: 100,
+  });
+  assert.equal(canOptimizeImage(input, { format: "webp", pages: 2 }), false);
+  assert.equal(
+    canOptimizeImage(
+      Buffer.concat([Buffer.alloc(12), Buffer.from("acTL"), Buffer.alloc(4)]),
+      { format: "png" },
+    ),
+    false,
+  );
+});
+
+test("upload hooks protect manifests, skip metadata, regenerate focal edits and clear original-only replacements", async () => {
+  const input = await image().png().toBuffer();
+  const originalDoc = {
+    filename: "a #.png",
+    prefix: "folder",
+    _objectKey: "id",
+    mimeType: "image/png",
+    imageVariants: { old: true },
+  };
+  const key = mediaObjectKey(originalDoc);
+  assert.equal(
+    publicMediaUrl("https://example.org", key),
+    "https://example.org/folder/id/a%20%23.png",
+  );
+  let reads = 0,
+    writes = 0;
+  const hook = optimizeMedia({
+    read: async (filename) => {
+      assert.equal(filename, key);
+      reads++;
+      return input;
+    },
+    write: async () => {
+      writes++;
+    },
+  });
+  const save = (data: object, file?: object) =>
+    hook({ data, originalDoc, req: { file } } as Parameters<typeof hook>[0]);
+  assert.deepEqual(
+    (await save({ imageVariants: "forged" })).imageVariants,
+    originalDoc.imageVariants,
+  );
+  for (const mimetype of [
+    "video/mp4",
+    "image/svg+xml",
+    "image/vnd.microsoft.icon",
+    "image/gif",
+    "image/bmp",
+  ]) {
+    assert.equal((await save({}, { mimetype })).imageVariants, null);
+  }
+  assert.equal(reads + writes, 0);
+  const edited = await save({ focalX: 0 });
+  assert.equal(edited.imageVariants.focalX, 0);
+  assert.equal(reads, 1);
+  assert.ok(writes > 0);
+  await assert.rejects(async () =>
+    save({}, { mimetype: "image/png", data: Buffer.from("corrupt") }),
+  );
+  const uploaded = await save({}, { mimetype: "image/png", data: input });
+  assert.notEqual(
+    uploaded.imageVariants.variants[0].key,
+    edited.imageVariants.variants[0].key,
+  );
+});

@@ -1,4 +1,11 @@
-import type { CollectionConfig } from "payload";
+import { APIError, type CollectionConfig } from "payload";
+import { runtimeStorage, createStore } from "../media/storage";
+import { optimizeMedia } from "../media/hooks";
+import {
+  registerWriter,
+  finishStandalone,
+  isMediaWrite,
+} from "../media/writers";
 import { mediaImageSizes } from "@fxmk/shared";
 
 import {
@@ -9,10 +16,42 @@ import {
 
 import { generateAltTextEndpoint } from "./generate-alt-text-endpoint";
 
+const storage = runtimeStorage();
 export const Media: CollectionConfig = {
   slug: "media",
   endpoints: [generateAltTextEndpoint],
+  hooks: {
+    beforeOperation: [
+      async ({ operation, req }) => {
+        if (!isMediaWrite(operation)) return;
+        if (process.env.MEDIA_WRITES_PAUSED === "true")
+          throw new APIError("Media editing is temporarily paused", 503);
+        await registerWriter(req);
+      },
+    ],
+    afterOperation: [
+      async ({ operation, req }) => {
+        if (isMediaWrite(operation)) await finishStandalone(req);
+      },
+    ],
+    afterError: [
+      async ({ req }) => {
+        await finishStandalone(req);
+      },
+    ],
+    beforeChange: [
+      optimizeMedia(
+        storage.publicBaseUrl !== undefined ? createStore(storage) : undefined,
+      ),
+    ],
+  },
   fields: [
+    {
+      name: "imageVariants",
+      type: "json",
+      admin: { hidden: true, readOnly: true },
+      access: { create: () => false, update: () => false },
+    },
     {
       type: "tabs",
       tabs: [

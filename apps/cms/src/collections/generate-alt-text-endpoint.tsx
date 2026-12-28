@@ -1,3 +1,5 @@
+import { runtimeStorage } from "../media/storage";
+import { mediaObjectKey, publicMediaUrl } from "@fxmk/payload-types/media";
 import { Endpoint } from "payload";
 import { generateAltText } from "@/common/openai";
 
@@ -25,7 +27,10 @@ export const generateAltTextEndpoint: Endpoint = {
       throw new Error("Only images are supported");
     }
 
-    const publicImageUrl = `${process.env.IMAGEKIT_BASE_URL}/${media.filename!}`;
+    const base = runtimeStorage().publicBaseUrl;
+    const publicImageUrl = base
+      ? publicMediaUrl(base, mediaObjectKey(media))
+      : `${process.env.IMAGEKIT_BASE_URL}/${media.filename!}`;
 
     console.log(`Generating alt text for ${publicImageUrl}`);
     const altText = await generateAltText(publicImageUrl);

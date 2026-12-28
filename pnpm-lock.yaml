@@ -30,6 +30,15 @@ importers:
 
   apps/cms:
     dependencies:
+      '@aws-sdk/client-s3':
+        specifier: ^3.1048.0
+        version: 3.1048.0
+      '@aws-sdk/credential-provider-ini':
+        specifier: ^3.973.17
+        version: 3.973.17
+      '@fxmk/payload-types':
+        specifier: workspace:../../libs/payload-types
+        version: link:../../libs/payload-types
       '@fxmk/shared':
         specifier: workspace:../../libs/shared
         version: link:../../libs/shared
@@ -69,6 +78,9 @@ importers:
       cross-env:
         specifier: ^7.0.3
         version: 7.0.3
+      mongodb:
+        specifier: ^7.9.1
+        version: 7.9.1
       next:
         specifier: ^16.4.6
         version: 16.4.6(@babel/core@7.29.13)(@playwright/test@1.60.0)(@types/node@26.6.6)(babel-plugin-macros@3.1.0)(react-dom@19.2.9(react@19.2.9))(react@19.2.9)(sass@1.77.4)
@@ -87,6 +99,9 @@ importers:
       sharp:
         specifier: ^0.35.5
         version: 0.35.5(@types/node@26.6.6)
+      tsx:
+        specifier: ^4.23.15
+        version: 4.23.15
     devDependencies:
       '@eslint/compat':
         specifier: ^2.1.0
