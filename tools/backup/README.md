@@ -139,6 +139,11 @@ accepting. S3 version history, object ACLs, and custom metadata are not backed
 up; this tool recovers file contents using the same local-file model as the old
 scripts.
 
+Before backup or restore on a cleanup-enabled bucket, disable and drain
+[media cleanup](../../docs/media-storage.md#stop-and-recover). Restore into
+isolation. Snapshot contents may include private derivatives whose ACLs and
+retirement tags are lost during transfer.
+
 ## Failure recovery and migration
 
 Every failed command stops the operation and exits nonzero. SIGINT/SIGTERM stop

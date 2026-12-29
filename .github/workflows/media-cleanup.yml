@@ -1,0 +1,81 @@
+name: Media cleanup
+on:
+  schedule:
+    - cron: "37 6 * * *"
+  workflow_dispatch:
+    inputs:
+      target:
+        type: choice
+        options: [staging, production]
+        required: true
+      mode:
+        type: choice
+        options: [dry-run, apply]
+        default: dry-run
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  select:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.targets.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+      - id: targets
+        env:
+          TARGET: ${{ inputs.target }}
+          MODE: ${{ inputs.mode }}
+          MEDIA_CLEANUP_STAGING: ${{ vars.MEDIA_CLEANUP_STAGING }}
+          MEDIA_CLEANUP_PRODUCTION: ${{ vars.MEDIA_CLEANUP_PRODUCTION }}
+          PRODUCTION_TIGRIS_READY: ${{ vars.PRODUCTION_TIGRIS_READY }}
+        run: node .github/scripts/media-cleanup.mjs select
+
+  cleanup:
+    needs: select
+    if: needs.select.outputs.matrix != ''
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.select.outputs.matrix) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    environment: ${{ matrix.target }}-media-cleanup
+    concurrency:
+      group: fly-cms-${{ matrix.target }}
+      queue: max
+      cancel-in-progress: false
+    env:
+      TARGET: ${{ matrix.target }}
+      MODE: ${{ matrix.mode }}
+      POLICY: ${{ matrix.policy }}
+      FLY_ORG: ${{ vars.FLY_ORG }}
+      MEDIA_CLEANUP_DATABASE: ${{ vars.MEDIA_CLEANUP_DATABASE }}
+      PRODUCTION_TIGRIS_READY: ${{ vars.PRODUCTION_TIGRIS_READY }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+      - uses: superfly/flyctl-actions/setup-flyctl@1.6
+        with:
+          version: 0.5.11
+      - name: Run maintenance worker
+        id: worker
+        env:
+          FLY_API_TOKEN: ${{ secrets.MEDIA_CLEANUP_FLY_TOKEN }}
+        run: node .github/scripts/media-cleanup.mjs run
+      - name: Verify removal even after cancellation
+        if: always() && steps.worker.outcome != 'skipped' && steps.worker.outcome != ''
+        env:
+          FLY_API_TOKEN: ${{ secrets.MEDIA_CLEANUP_FLY_TOKEN }}
+        run: node .github/scripts/media-cleanup.mjs destroy

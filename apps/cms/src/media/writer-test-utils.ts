@@ -17,7 +17,11 @@ export function deferred() {
 export function fixture() {
   const writers = new Set<string>();
   let paused: string | undefined, job: string | undefined;
+  let revision: string | undefined;
   const collection = {
+    async findOne() {
+      return paused || job || writers.size ? null : { revision };
+    },
     async updateOne(
       query: Record<string, unknown>,
       change: Record<string, Record<string, string>>,
@@ -28,12 +32,23 @@ export function fixture() {
         assert.deepEqual(query.job, { $exists: false });
         if (paused || job) return unavailable;
         writers.add(change.$push.writers);
+        revision = change.$set.revision;
       }
       if (change.$pull) assert.ok(writers.delete(change.$pull.writers));
-      if (change.$set || change.$unset?.paused === "") {
+      if (change.$set?.job || change.$unset?.paused === "") {
         assert.deepEqual(query.writers, { $size: 0 });
         assert.deepEqual(query.job, { $exists: false });
-        if (writers.size || query.paused !== paused || job) return unavailable;
+        if (writers.size || job) return unavailable;
+        if (change.$set?.cleanupKeys) {
+          assert.deepEqual(query.paused, { $exists: false });
+          if (
+            paused ||
+            (revision ?? false) !==
+              (typeof query.revision === "string" ? query.revision : false)
+          )
+            return unavailable;
+        } else if (query.paused !== paused) return unavailable;
+        if (change.$set) revision = change.$set.revision;
         if (change.$set) job = change.$set.job;
         else paused = undefined;
       }

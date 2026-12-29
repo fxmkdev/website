@@ -267,3 +267,36 @@ test("Local deletion cannot drain while the cloud hook has an outstanding siblin
   await deletion;
   await gate.pause("target");
 });
+test("cleanup rejects active and intervening writers, migration and overlapping cleanup", async () => {
+  const { gate, request } = fixture();
+  const baseline = await gate.revision();
+  const req = request("outer");
+  await registerWriter(req);
+  await finishWriter(req);
+  await assert.rejects(gate.revision());
+  await assert.rejects(
+    gate.cleanupBatch(baseline, ["a"], async () => assert.fail()),
+  );
+  await req.payload.db.commitTransaction("outer");
+  await assert.rejects(
+    gate.cleanupBatch(baseline, ["a"], async () => assert.fail()),
+  );
+  const current = await gate.revision();
+  await gate.cleanupBatch(current, ["a"], async () => {
+    await assert.rejects(registerWriter(request()));
+    await assert.rejects(
+      gate.cleanupBatch(current, ["a"], async () => assert.fail()),
+    );
+    await assert.rejects(gate.pause("bucket"));
+    await assert.rejects(gate.claim("backfill", "bucket"));
+  });
+  await gate.pause("bucket");
+  await assert.rejects(gate.revision());
+  const release = await gate.claim("backfill", "bucket");
+  await assert.rejects(
+    gate.cleanupBatch(current, ["a"], async () => assert.fail()),
+  );
+  await release();
+  await gate.resume("bucket");
+  await gate.revision();
+});

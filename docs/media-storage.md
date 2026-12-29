@@ -11,7 +11,7 @@ Builds and type generation use isolated placeholder media credentials via
 Use separate buckets and databases for local development, E2E, previews,
 staging and production. Confirm anonymous HTTPS GETs work for ordinary PUTs
 before deploying. Only upload content suitable for public distribution.
-Object ACLs are unnecessary.
+Only [cleanup-enabled writers](#automated-derivative-cleanup) need object ACLs.
 
 - Set `MEDIA_PUBLIC_BASE_URL` in both GitHub environments for the pair
   (`<environment>-frontend` and `<environment>-cms`). Use the same public
@@ -216,10 +216,106 @@ so the CMS can track those calls through completion. Recheck the patch and
 writer tests on Payload upgrades. Failed requests with unknown storage
 outcomes retain their claims. Claims do not expire. After a crash, stop and
 reconcile the recorded machine, process and outstanding requests before an
-operator clears a confirmed stale claim. Never clear one based on age. Future ACL retirement must coordinate
-with these writers, recheck all references, reactivate reused keys and verify
-at least 14 days of private access before deletion. This version performs no
-retirement or cleanup.
+operator clears a confirmed stale claim. Never clear one based on age.
+
+## Automated derivative cleanup
+
+**Media cleanup** runs daily at 06:37 UTC and accepts manual `dry-run` or
+`apply` on `main`. Repository variables `MEDIA_CLEANUP_STAGING` and
+`MEDIA_CLEANUP_PRODUCTION` independently cap scheduled and manual runs.
+Unset or `off` skips the schedule and blocks manual runs. Manual dry runs
+are always read-only. The schedule uses the selected policy.
+
+| Policy | Actions allowed on apply |
+| --- | --- |
+| `dry-run` | None. Only inventory and projection can run. |
+| `retire` | Make unused derivatives private and verify retirement tags. |
+| `delete` | Delete eligible private derivatives only. |
+| `both` | Allow both actions after separate validation. |
+
+### Staging rollout
+
+1. Keep cleanup off until migration and verification finish. Confirm one
+   database owns the entire bucket. Stop unmanaged writers. Enable Tigris
+   object ACLs and verify scoped list, read, upload, tag, ACL and conditional
+   delete permissions on disposable content. Verify anonymous delivery and
+   denial after privatization. Set `MEDIA_OBJECT_ACLS_ENABLED=true` in
+   `staging-cms` and deploy all writers. Use this same flag on any backfill
+   worker. Ordinary uploads on unconfigured apps make no tag or ACL calls.
+2. Restrict the separate `staging-media-cleanup` GitHub environment to
+   `main`. Set `MEDIA_CLEANUP_DATABASE=payload`, `FLY_ORG` to the actual
+   `organization.slug` from the Fly app details (the alias `personal` may
+   differ), and secret `MEDIA_CLEANUP_FLY_TOKEN` to a deploy token scoped
+   to `fxmk-cms-staging`. Rotate before expiry. MongoDB and Tigris
+   credentials remain Fly app secrets. Disable cleanup and drain workers
+   before staging secrets, changing configuration or starting a restore.
+3. Set `MEDIA_CLEANUP_STAGING=dry-run`. Dispatch a dry run from main. Compare
+   record, object and distinct variant counts with a fresh migration verify.
+   Shared variants count once. Inspect projections and unexplained changes
+   before continuing. Review run failures and missed schedules in Actions.
+4. After successful dry runs and a verified backup, enable `retire` first.
+   Validate a disposable retirement and reuse, including public access and
+   tag removal. Allow at least 14 full days. Review `wouldDelete` in a
+   manual dry run before enabling `delete` and inspecting the first
+   deletions. Only then consider `both`. Existing cached responses can
+   remain available until expiry.
+
+### Isolation and safeguards
+
+The [target allowlist](../apps/cms/src/media/cleanup-targets.json) pins
+the staging app, region, MongoDB name, Tigris bucket, endpoint and public
+origin. The workflow serializes with CMS deployments. It requires compatible
+writers on one deployed digest from `registry.fly.io/fxmk-cms-staging`.
+A service-free, no-restart Machine in the same app and region runs that
+digest with the app's secrets. It must exit successfully, produce validated
+aggregate counts and be removed. Dry runs make no storage or database writes.
+The Build workflow also runs an offline dry run with fixtures in the CMS image.
+
+Production is **blocked** until its dedicated settings are independently
+verified and added to the allowlist in a reviewed change. Keep
+`PRODUCTION_TIGRIS_READY` and the existing deployment restrictions in place.
+A future target needs a main-only `production-media-cleanup` environment,
+its own database and organization checks, and its own worker deploy grant
+paired with **read-only** access to the staging CMS registry. Test a
+service-free no-op on the exact digest and rotate both grants together.
+Never give another worker the staging deploy token.
+
+Preview and E2E are excluded. Shared preview requires discovery and verification
+of every writer, including suspended apps, a separate maintenance app with the
+same database and bucket, the restricted registry grant and coordinated
+preview deployments and restores. Keep preview off until these exist.
+
+The worker verifies source image plans, manifests, originals and saved sizes
+against a complete listing. It ignores unknown keys. Only recognized unused
+`optimized/v1/` files with matching bytes, metadata and ETag qualify.
+Ambiguous ACLs, incomplete scans, concurrent writes, or more than 100 proposed
+changes or 20% of known derivatives stop the run. Inspect the discrepancy
+before retrying. No override is provided.
+
+Each mutation holds an exclusive MongoDB claim and rechecks references,
+object identity, ACL and tags. Retirement verifies private access before
+writing identical UTC `retired-at` and `media-private-since` timestamps.
+Missing, mismatched or invalid clocks cannot authorize deletion. A fresh
+retirement restarts the clock. Deletion requires a private ACL and uses
+`If-Match` with the verified ETag. Reusing a key clears both clocks, preserves
+other tags and verifies public delivery before committing the manifest.
+
+### Stop and recover
+
+Set the policy to `off`, check queued and running jobs and verify worker
+teardown. Keep ACL-aware writers deployed. Reconcile any remaining
+`media-cleanup-<run>-<attempt>` Machine, `job` and `cleanupKeys` privately
+before clearing a confirmed stale claim. Check actual ACLs, tags, references
+and bytes after a partial failure. Never release a claim on a timer.
+For damaged referenced derivatives, pause writes, use the ACL-aware forced
+backfill and verify procedure above, then verify public reads before resuming.
+Recover deleted files only from trusted originals or a verified snapshot.
+
+The backup tool copies file contents without ACLs, tags or custom metadata.
+A whole-bucket restore could publish retired files. Restore into isolation,
+reconcile the database and gate, regenerate referenced derivatives and exclude
+obsolete derivatives from public delivery. Verify the resulting inventory
+before switching traffic, rolling back writers or re-enabling dry runs.
 
 ## Image contract
 
