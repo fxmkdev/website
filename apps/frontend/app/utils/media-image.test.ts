@@ -91,3 +91,38 @@ test("social tags describe the selected JPEG and use distinct Twitter and Open G
     ]),
   );
 });
+
+test("stale focal crops fall back to the original until the new manifest arrives", () => {
+  const image = {
+    ...media(
+      variant("square", 320, 320),
+      variant("opengraph", 800, 420, "image/jpeg"),
+    ),
+    focalX: 100,
+  };
+  expect(imageSources(base, image, "square")).toMatchObject({
+    src: originalUrl(base, image),
+    srcSet: undefined,
+    objectPosition: "100% 80%",
+  });
+  expect(socialImage(base, image, "opengraph")?.src).toBe(
+    originalUrl(base, image),
+  );
+});
+
+test("a partial record still delivers the known social JPEG without guessing original metadata", () => {
+  const og = variant("opengraph", 800, 420, "image/jpeg");
+  const image = { ...media(og), mimeType: null };
+  expect(socialImage(base, image, "opengraph")).toMatchObject({
+    src: base + "/" + og.key,
+    mimeType: "image/jpeg",
+  });
+  expect(socialImage(base, image, "twitter")).toBeUndefined();
+});
+
+test("duplicate manifest entries do not create duplicate width descriptors", () => {
+  const small = variant("natural", 96, 72);
+  expect(imageSources(base, media(small, small))?.srcSet).toBe(
+    base + "/" + small.key + " 96w",
+  );
+});

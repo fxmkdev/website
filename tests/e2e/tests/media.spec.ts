@@ -96,6 +96,31 @@ function findVariant(manifest: ImageManifest, preset: string, width: number) {
   return variant;
 }
 
+async function verifyUpload(base: string, saved: Media, hash: string) {
+  const manifest = readImageManifest(saved.imageVariants);
+  if (!manifest) throw new Error("Missing stored image manifest");
+  expect(manifest.sourceHash).toBe(hash);
+  const photo = findVariant(manifest, "column", 288);
+  expect(photo).toMatchObject({ mimeType: "image/webp", height: 320 });
+  const og = findVariant(manifest, "opengraph", 420);
+  expect(og).toMatchObject({ mimeType: "image/jpeg", height: 220 });
+  const original = publicMediaUrl(base, mediaObjectKey(saved), saved.updatedAt);
+  const src = publicMediaUrl(base, photo.key);
+  const preview = publicMediaUrl(base, og.key);
+  await Promise.all([
+    checkPublicImage(original, "image/png", 420, 320, hash),
+    checkPublicImage(
+      src,
+      photo.mimeType,
+      photo.width,
+      photo.height,
+      photo.sha256,
+    ),
+    checkPublicImage(preview, og.mimeType, og.width, og.height, og.sha256),
+  ]);
+  return { manifest, src, preview, og };
+}
+
 test("published photos and social tags use public Tigris variants of a real upload", async ({
   page,
 }) => {
@@ -114,31 +139,11 @@ test("published photos and social tags use public Tigris variants of a real uplo
   const image: Media = await uploadMedia(file, name);
   try {
     const saved: Media = await get("media/" + image.id);
-    const manifest = readImageManifest(saved.imageVariants);
-    if (!manifest) throw new Error("Missing stored image manifest");
-    expect(manifest.sourceHash).toBe(hash);
-    const photo = findVariant(manifest, "column", 288);
-    expect(photo).toMatchObject({ mimeType: "image/webp", height: 320 });
-    const og = findVariant(manifest, "opengraph", 420);
-    expect(og).toMatchObject({ mimeType: "image/jpeg", height: 220 });
-    const original = publicMediaUrl(
+    const { manifest, src, preview, og } = await verifyUpload(
       target.base,
-      mediaObjectKey(saved),
-      saved.updatedAt,
+      saved,
+      hash,
     );
-    const src = publicMediaUrl(target.base, photo.key);
-    const preview = publicMediaUrl(target.base, og.key);
-    await Promise.all([
-      checkPublicImage(original, "image/png", 420, 320, hash),
-      checkPublicImage(
-        src,
-        photo.mimeType,
-        photo.width,
-        photo.height,
-        photo.sha256,
-      ),
-      checkPublicImage(preview, og.mimeType, og.width, og.height, og.sha256),
-    ]);
     const doc = await createPage({
       meta: { image: image.id },
       layout: [{ blockType: "photos", photos: [{ image: image.id }] }],

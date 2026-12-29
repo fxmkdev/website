@@ -180,8 +180,8 @@ retirement or cleanup.
 The frontend selects the requested WebP preset and advertises actual widths
 in `srcset`. CSS uses focal coordinates relative to the selected crop. Open
 Graph and RSS use the Open Graph JPEG. Twitter uses its own JPEG. If a
-manifest or preset is missing, use the versioned original with its own MIME
-type and known dimensions. Only advertise an exact-size PNG for the 96 and
+manifest or preset is missing, invalid or has a stale focal point, use the
+versioned original with its own MIME type and known dimensions. Only advertise an exact-size PNG for the 96 and
 180 pixel links and 192 and 512 pixel web manifest entries. Omit unavailable
 sizes. SVG, ICO, video and the CMS alt-text endpoint use original object keys.
 

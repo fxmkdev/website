@@ -14,7 +14,14 @@ export function originalUrl(base: string, media: Relation) {
 }
 
 function variants(media: Media) {
-  return readImageManifest(media.imageVariants)?.variants ?? [];
+  const manifest = readImageManifest(media.imageVariants);
+  if (
+    !manifest ||
+    (media.focalX != null && media.focalX !== manifest.focalX) ||
+    (media.focalY != null && media.focalY !== manifest.focalY)
+  )
+    return [];
+  return manifest.variants;
 }
 
 export function imageSources(
@@ -25,7 +32,8 @@ export function imageSources(
 ) {
   const candidates = variants(media)
     .filter((v) => v.preset === preset && v.mimeType === "image/webp")
-    .sort((a, b) => a.width - b.width);
+    .sort((a, b) => a.width - b.width)
+    .filter((v, index, sorted) => v.width !== sorted[index - 1]?.width);
   const selected =
     candidates.find((v) => v.width >= preferredWidth) ?? candidates.at(-1);
   const src = selected
@@ -50,11 +58,11 @@ export function socialImage(
   media: Relation,
   preset: "opengraph" | "twitter",
 ) {
-  if (typeof media !== "object" || !media?.mimeType?.startsWith("image/"))
-    return;
+  if (!media || typeof media !== "object") return;
   const variant = variants(media).find(
     (v) => v.preset === preset && v.mimeType === "image/jpeg",
   );
+  if (!variant && !media.mimeType?.startsWith("image/")) return;
   const src = variant
     ? publicMediaUrl(base, variant.key)
     : originalUrl(base, media);
