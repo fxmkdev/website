@@ -259,3 +259,135 @@ test("stale mutating retry cannot launch but still permits teardown", async () =
   await execute(retry, "destroy", {}, api);
   assert.deepEqual(machines, [cms]);
 });
+
+const preview = {
+  ...env,
+  TARGET: "preview",
+  MEDIA_CLEANUP_DATABASE: targets.preview.database,
+  MEDIA_CLEANUP_PREVIEW: "retire",
+  MODE: "apply",
+  POLICY: "retire",
+};
+
+test("preview selection and worker are capped at retirement", () => {
+  assert.deepEqual(select(preview), [
+    { target: "preview", mode: "apply", policy: "retire" },
+  ]);
+  for (const policy of ["delete", "both"]) {
+    assert.throws(() => select({ ...preview, MEDIA_CLEANUP_PREVIEW: policy }));
+    assert.throws(() => worker({ ...preview, POLICY: policy }, [cms]));
+  }
+  const config = worker(preview, [cms]);
+  assert.equal(config.env.MEDIA_STORAGE_BUCKET, "fxmk-media-preview");
+  assert.equal(config.env.MEDIA_CLEANUP_DATABASE, targets.preview.database);
+  assert.deepEqual(config.services, []);
+  assert.equal(
+    config.image,
+    "registry.fly.io/fxmk-cms-staging@" + cms.image_ref.digest,
+  );
+});
+
+test("shared preview refuses incomplete discovery, incompatible suspended writers and occupied maintenance apps", async () => {
+  const name = "fxmk-preview-cms-123abcd";
+  const app = targets.preview.app;
+  const writer = {
+    ...cms,
+    config: { ...cms.config, env: targets.preview.env },
+  };
+  const legacy = {
+    ...cms,
+    config: { ...cms.config, env: { MEDIA_S3_BUCKET: "fxmk-media-local" } },
+  };
+  const entries = [
+    "DATABASE_URI",
+    "MEDIA_STORAGE_ACCESS_KEY_ID",
+    "MEDIA_STORAGE_SECRET_ACCESS_KEY",
+  ].map((name) => ({ name, digest: name, status: "Deployed" }));
+  const old = [{ ...entries[0], digest: "old" }];
+  const apps = [name, app, targets.staging.app];
+  const reader = {
+    legacyDigest: "old",
+    apps: () => apps,
+    secrets: () => entries,
+    machines: (a) => [a === name ? writer : cms],
+  };
+  async function check(overrides, existing = []) {
+    let launched = false;
+    const api = async (path, method = "GET", body) => {
+      if (path === app)
+        return { name: app, organization: { slug: env.FLY_ORG } };
+      assert.equal(path, app + "/machines");
+      if (method === "GET") return existing;
+      assert.equal(method, "POST");
+      assert.equal(body.config.env.MEDIA_CLEANUP_POLICY, "retire");
+      launched = true;
+      throw new Error("stop at launch");
+    };
+    await assert.rejects(
+      execute(preview, "run", {}, api, undefined, undefined, {
+        ...reader,
+        ...overrides,
+      }),
+    );
+    return launched;
+  }
+  assert(await check({}));
+  assert(
+    await check({
+      machines: (a) => [a === name ? legacy : cms],
+      secrets: (a) => (a === name ? old : entries),
+    }),
+  );
+  assert(
+    await check({
+      secrets: (a) =>
+        a === app ? entries.map((e) => ({ ...e, status: "Staged" })) : entries,
+    }),
+  );
+  assert.equal(
+    await check({
+      legacyDigest: "wrong",
+      machines: (a) => [a === name ? legacy : cms],
+      secrets: (a) => (a === name ? old : entries),
+    }),
+    false,
+  );
+  assert.equal(await check({}, [writer]), false);
+  for (const overrides of [
+    ...[...Object.keys(targets.preview.env), "MEDIA_WRITES_PAUSED"].map(
+      (key) => ({
+        secrets: (a) =>
+          a === name
+            ? [...entries, { name: key, digest: "shadow", status: "Deployed" }]
+            : entries,
+      }),
+    ),
+    { apps: () => [app] },
+    { apps: () => [...apps, name] },
+    { apps: () => [...apps, "fxmk-preview-cms-unknown"] },
+    { machines: () => [] },
+    { machines: () => [cms] },
+    { machines: (a) => [a === name ? legacy : cms] },
+    {
+      machines: (a) => [
+        a === name
+          ? {
+              ...writer,
+              config: {
+                ...writer.config,
+                env: {
+                  ...targets.preview.env,
+                  MEDIA_OBJECT_ACLS_ENABLED: "false",
+                },
+              },
+            }
+          : cms,
+      ],
+    },
+    { secrets: (a) => (a === name ? old : entries) },
+    { secrets: (a) => (a === name ? [...old, ...entries.slice(1)] : entries) },
+    { secrets: (a) => (a === name ? entries.slice(0, 2) : entries) },
+    { secrets: () => entries.map((e) => ({ ...e, status: "Staged" })) },
+  ])
+    assert.equal(await check(overrides), false);
+});

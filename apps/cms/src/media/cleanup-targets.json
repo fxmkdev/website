@@ -12,5 +12,19 @@
       "MEDIA_STORAGE_REGION": "auto",
       "MEDIA_PUBLIC_BASE_URL": "https://fxmk-media-staging.t3.tigrisbucket.io"
     }
+  },
+  "preview": {
+    "app": "fxmk-media-maintenance",
+    "region": "cdg",
+    "database": "website-cms-tigris-preview",
+    "env": {
+      "DEPLOYMENT_ENVIRONMENT": "preview",
+      "MEDIA_COORDINATION_VERSION": "1",
+      "MEDIA_OBJECT_ACLS_ENABLED": "true",
+      "MEDIA_STORAGE_BUCKET": "fxmk-media-preview",
+      "MEDIA_STORAGE_ENDPOINT": "https://fly.storage.tigris.dev",
+      "MEDIA_STORAGE_REGION": "auto",
+      "MEDIA_PUBLIC_BASE_URL": "https://fxmk-media-preview.t3.tigrisbucket.io"
+    }
   }
 }

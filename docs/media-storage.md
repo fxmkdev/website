@@ -221,7 +221,7 @@ operator clears a confirmed stale claim. Never clear one based on age.
 ## Automated derivative cleanup
 
 **Media cleanup** runs daily at 06:37 UTC and accepts manual `dry-run` or
-`apply` on `main`. Repository variables `MEDIA_CLEANUP_STAGING` and
+`apply` on `main`. Repository variables `MEDIA_CLEANUP_STAGING`, `MEDIA_CLEANUP_PREVIEW` and
 `MEDIA_CLEANUP_PRODUCTION` independently cap scheduled and manual runs.
 Unset or `off` skips the schedule and blocks manual runs. Manual dry runs
 are always read-only. The schedule uses the selected policy. Each apply
@@ -290,10 +290,57 @@ paired with **read-only** access to the staging CMS registry. Test a
 service-free no-op on the exact digest and rotate both grants together.
 Never give another worker the staging deploy token.
 
-Preview and E2E are excluded. Shared preview requires discovery and verification
-of every writer, including suspended apps, a separate maintenance app with the
-same database and bucket, the restricted registry grant and coordinated
-preview deployments and restores. Keep preview off until these exist.
+E2E remains excluded. Shared preview only permits `dry-run` and `retire`.
+Both the workflow and the CMS reject deletion policies for preview. A retirement
+policy leaves even objects older than 14 days in place.
+
+### Shared preview rollout
+
+1. Set `MEDIA_CLEANUP_PREVIEW=off` and drain outstanding runs before changes.
+   During rollout, set the repository variable `PREVIEW_CLEANUP_PAUSED=true`
+   to suspend automatic preview app removal. Return it to false after verification.
+   Preview deployments, removal and cleanup share the `fly-cms-preview` queue.
+   Drain older workflow revisions too. Never rerun a pre-cutover deployment.
+2. Confirm the migrated `website-cms-tigris-preview` database owns
+   `fxmk-media-preview`. Check scoped permissions and exercise private ACLs,
+   anonymous denial, tag preservation and public reuse on disposable content.
+   Set `MEDIA_OBJECT_ACLS_ENABLED=true` in `preview-cms` and upgrade every
+   shared writer, including stopped and suspended Machines. Confirm the GitHub
+   preview secrets match the deployed settings. The deployment checks the
+   allowlisted storage settings before creating a CMS app.
+3. Use an empty `fxmk-media-maintenance` Fly app in the same organization.
+   Install only the verified preview `DATABASE_URI`, `MEDIA_STORAGE_ACCESS_KEY_ID`
+   and `MEDIA_STORAGE_SECRET_ACCESS_KEY` as Fly secrets. Do not add services.
+   Configure `preview-media-cleanup` with the same main-only rule, organization
+   and independent SRV pin procedure as staging, using the **preview** writer
+   and `MEDIA_CLEANUP_DATABASE=website-cms-tigris-preview`.
+4. Store a separate read-only organization token as `MEDIA_CLEANUP_FLY_READER`.
+   Discovery compares Fly secret digests in memory. Every shared app needs the
+   same three secrets deployed, consistent images per app, coordination and ACLs.
+   An idle maintenance app can report staged secrets. For pre-migration AWS
+   previews, independently verify their separate database and store the Fly
+   digest of their `DATABASE_URI` as `MEDIA_CLEANUP_LEGACY_DATABASE_DIGEST`.
+   Only that legacy group with its AWS configuration and no Tigris credentials
+   can be excluded. Empty, ambiguous or incompatible previews block the scan.
+5. For `MEDIA_CLEANUP_FLY_TOKEN`, issue a new deploy grant for the maintenance
+   app and a separate staging CMS grant restricted to reads. Feed
+   `[{"type":"Action","body":"r"}]` to `flyctl tokens attenuate` with the
+   latter in `FLY_API_TOKEN`. Verify the restriction with `flyctl tokens debug`.
+   Join the worker and restricted registry payloads with a comma under one
+   `FlyV1 ` prefix. Keep tokens in memory. Test short-lived grants with a
+   service-free no-op on the deployed staging digest, verify exit and teardown,
+   then revoke test grants. Repeat with one-year grants and rotate all three
+   before expiry. Verify replacements before revoking superseded grants.
+6. Check a consistent backup against the media collection and every referenced
+   object. Dispatch a fresh dry run on main, compare counts and inspect the
+   projection. Only then select `retire`, dispatch apply and verify counts,
+   private access, clocks, zero deletions and removal of the worker.
+7. Before recovery, turn cleanup off, drain deployments and workers, and pause
+   writers. Restore to an isolated database and bucket, reconcile ACLs, tags
+   and the media gate, then repeat these checks before switching over. The
+   backup CLI blocks direct restores to either shared preview resource.
+
+### Inventory and retirement
 
 The worker verifies source image plans, manifests, originals and saved sizes
 against a complete listing. It ignores unknown keys. Only recognized unused

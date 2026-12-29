@@ -101,3 +101,26 @@ test("report distinguishes busy gate, incomplete manifest and retained claim wit
     );
   }
 });
+
+test("shared preview accepts only the isolated app and refuses deletion policies", () => {
+  const target = targets.preview;
+  const preview = {
+    ...target.env,
+    FLY_APP_NAME: target.app,
+    MEDIA_CLEANUP_DATABASE: target.database,
+    DATABASE_URI: "mongodb+srv://cluster.example.net/" + target.database,
+    MEDIA_CLEANUP_POLICY: "retire",
+  };
+  const result = run(preview, "apply");
+  assert.equal(result.status, 0, result.stderr + result.stdout);
+  assert.match(result.stdout, /"retired":1/);
+  assert.match(result.stdout, /"deleted":0/);
+  for (const patch of [
+    { FLY_APP_NAME: "fxmk-preview-cms-abcdef0" },
+    { MEDIA_CLEANUP_POLICY: "both" },
+    { MEDIA_CLEANUP_POLICY: "delete" },
+    { DATABASE_URI: "mongodb+srv://cluster.example.net/payload" },
+  ]) {
+    assert.equal(run({ ...preview, ...patch }, "apply").status, 1);
+  }
+});

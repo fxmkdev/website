@@ -6,7 +6,7 @@ on:
     inputs:
       target:
         type: choice
-        options: [staging, production]
+        options: [staging, preview, production]
         required: true
       mode:
         type: choice
@@ -34,6 +34,7 @@ jobs:
         env:
           TARGET: ${{ inputs.target }}
           MODE: ${{ inputs.mode }}
+          MEDIA_CLEANUP_PREVIEW: ${{ vars.MEDIA_CLEANUP_PREVIEW }}
           MEDIA_CLEANUP_STAGING: ${{ vars.MEDIA_CLEANUP_STAGING }}
           MEDIA_CLEANUP_PRODUCTION: ${{ vars.MEDIA_CLEANUP_PRODUCTION }}
           PRODUCTION_TIGRIS_READY: ${{ vars.PRODUCTION_TIGRIS_READY }}
@@ -44,6 +45,8 @@ jobs:
     if: needs.select.outputs.matrix != ''
     strategy:
       fail-fast: false
+      # Preview reads the staging deployment. Let its cleanup worker drain first.
+      max-parallel: 1
       matrix: ${{ fromJSON(needs.select.outputs.matrix) }}
     runs-on: ubuntu-latest
     timeout-minutes: 40
@@ -73,6 +76,8 @@ jobs:
         id: worker
         env:
           FLY_API_TOKEN: ${{ secrets.MEDIA_CLEANUP_FLY_TOKEN }}
+          MEDIA_CLEANUP_LEGACY_DATABASE_DIGEST: ${{ secrets.MEDIA_CLEANUP_LEGACY_DATABASE_DIGEST }}
+          MEDIA_CLEANUP_FLY_READER: ${{ secrets.MEDIA_CLEANUP_FLY_READER }}
           MEDIA_CLEANUP_DATABASE_HOST_SHA256: ${{ secrets.MEDIA_CLEANUP_DATABASE_HOST_SHA256 }}
         run: node .github/scripts/media-cleanup.mjs run
       - name: Verify removal even after cancellation

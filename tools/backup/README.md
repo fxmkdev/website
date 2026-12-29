@@ -142,7 +142,10 @@ scripts.
 Before backup or restore on a cleanup-enabled bucket, disable and drain
 [media cleanup](../../docs/media-storage.md#stop-and-recover). Restore into
 isolation. Snapshot contents may include private derivatives whose ACLs and
-retirement tags are lost during transfer.
+retirement tags are lost during transfer. A mutating restore targeting either
+the shared preview database or its bucket is refused even under a different
+environment name. Follow the
+[shared preview procedure](../../docs/media-storage.md#shared-preview-rollout).
 
 ## Failure recovery and migration
 
