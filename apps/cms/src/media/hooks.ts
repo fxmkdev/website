@@ -10,7 +10,7 @@ import {
 } from "./optimize";
 import type { MediaStore } from "./storage";
 
-export function optimizeMedia(store?: MediaStore): CollectionBeforeChangeHook {
+export function optimizeMedia(store: MediaStore): CollectionBeforeChangeHook {
   return async ({ data, originalDoc, req }) => {
     // Ignore caller input even for Local API operations with overrideAccess.
     data.imageVariants = originalDoc?.imageVariants ?? null;
@@ -22,7 +22,6 @@ export function optimizeMedia(store?: MediaStore): CollectionBeforeChangeHook {
     if (!req.file && point.x === old.x && point.y === old.y) return data;
     data.imageVariants = null;
     if (
-      !store ||
       !isOptimizableImageMimeType(
         req.file?.mimetype ?? data.mimeType ?? originalDoc?.mimeType,
       )

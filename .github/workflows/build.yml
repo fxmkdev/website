@@ -278,14 +278,15 @@ jobs:
           CMS_API_KEY: ${{ env.CMS_API_KEY }}
           CMS_IMAGE: ${{ needs.cms-build-push.outputs.image }}
           PAYLOAD_SECRET: $(openssl rand -hex 12)
-          MEDIA_S3_BUCKET: ${{ vars.E2E_TESTS_MEDIA_S3_BUCKET }}
-          MEDIA_S3_REGION: ${{ vars.E2E_TESTS_MEDIA_S3_REGION }}
-          MEDIA_S3_ACCESS_KEY_ID:
-            ${{ secrets.E2E_TESTS_MEDIA_S3_ACCESS_KEY_ID }}
-          MEDIA_S3_SECRET_ACCESS_KEY:
-            ${{ secrets.E2E_TESTS_MEDIA_S3_SECRET_ACCESS_KEY }}
+          E2E_TESTS_MEDIA_STORAGE_BUCKET: ${{ vars.E2E_TESTS_MEDIA_STORAGE_BUCKET }}
+          E2E_TESTS_MEDIA_STORAGE_ENDPOINT: ${{ vars.E2E_TESTS_MEDIA_STORAGE_ENDPOINT }}
+          E2E_TESTS_MEDIA_STORAGE_REGION: ${{ vars.E2E_TESTS_MEDIA_STORAGE_REGION }}
+          E2E_TESTS_MEDIA_STORAGE_ACCESS_KEY_ID:
+            ${{ secrets.E2E_TESTS_MEDIA_STORAGE_ACCESS_KEY_ID }}
+          E2E_TESTS_MEDIA_STORAGE_SECRET_ACCESS_KEY:
+            ${{ secrets.E2E_TESTS_MEDIA_STORAGE_SECRET_ACCESS_KEY }}
           OPENAI_API_KEY: ${{ secrets.E2E_TESTS_OPENAI_API_KEY }}
-          IMAGEKIT_BASE_URL: ${{ vars.E2E_TESTS_IMAGEKIT_BASE_URL }}
+          E2E_TESTS_MEDIA_PUBLIC_BASE_URL: ${{ vars.E2E_TESTS_MEDIA_PUBLIC_BASE_URL }}
         working-directory: tests/e2e
       - name: Get Playwright version
         id: playwright-version
@@ -321,6 +322,12 @@ jobs:
           CMS_API_KEY: ${{ env.CMS_API_KEY }}
           EXPECTED_VERSION: ${{ needs.version.outputs.version }}
           CMS_PREVIEW_ORIGIN: http://cms:3001
+          E2E_TESTS_MEDIA_STORAGE_ENDPOINT: ${{ vars.E2E_TESTS_MEDIA_STORAGE_ENDPOINT }}
+          E2E_TESTS_MEDIA_STORAGE_REGION: ${{ vars.E2E_TESTS_MEDIA_STORAGE_REGION }}
+          E2E_TESTS_MEDIA_STORAGE_BUCKET: ${{ vars.E2E_TESTS_MEDIA_STORAGE_BUCKET }}
+          E2E_TESTS_MEDIA_PUBLIC_BASE_URL: ${{ vars.E2E_TESTS_MEDIA_PUBLIC_BASE_URL }}
+          E2E_TESTS_MEDIA_STORAGE_ACCESS_KEY_ID: ${{ secrets.E2E_TESTS_MEDIA_STORAGE_ACCESS_KEY_ID }}
+          E2E_TESTS_MEDIA_STORAGE_SECRET_ACCESS_KEY: ${{ secrets.E2E_TESTS_MEDIA_STORAGE_SECRET_ACCESS_KEY }}
       - name: Upload Playwright report
         uses: actions/upload-artifact@v7
         if: always()

@@ -44,7 +44,8 @@ function Role({ role }: { role: Role }) {
         <MediaImage
           media={role.logo}
           className="h-7 w-7"
-          preferredSize="mini"
+          sizes="1.75rem"
+          preferredWidth={96}
         />
       </div>
       <dl className="flex flex-auto flex-wrap gap-x-2">

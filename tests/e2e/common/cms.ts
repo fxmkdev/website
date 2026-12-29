@@ -82,16 +82,13 @@ async function createMedia(filename: string, mimeType: string, alt?: string) {
   const buffer = await fs.readFile(path.join("./assets", filename));
   const file = new File([buffer], filename, { type: mimeType });
 
+  return uploadMedia(file, alt);
+}
+
+export async function uploadMedia(file: File, alt?: string) {
   const formData = new FormData();
   formData.append("file", file);
-
-  const additionalFields: Record<string, string> = {};
-  // if (alt) {
-  //   const altText = await createPlainText(alt);
-  //   additionalFields.alt = altText.id;
-  // }
-
-  formData.append("_payload", JSON.stringify(additionalFields));
+  formData.append("_payload", JSON.stringify({ alt }));
 
   return (
     await fetchCms("media", {
@@ -99,6 +96,10 @@ async function createMedia(filename: string, mimeType: string, alt?: string) {
       body: formData,
     })
   ).doc;
+}
+
+export async function deleteFixture(collection: "pages" | "media", id: string) {
+  await fetchCms(`${collection}/${id}`, { method: "DELETE" });
 }
 
 export async function get(path: string) {

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import type { Db } from "mongodb";
 import { BasePayload, type PayloadRequest, type Config } from "payload";
 import { s3Storage } from "@payloadcms/storage-s3";
-import { Media } from "../collections/Media";
+import { mediaCollection } from "../collections/Media";
 import { coordination } from "./coordination";
 import { guardLocalWrites, guardStorage } from "./writers";
 
@@ -85,7 +85,11 @@ export async function lifecycle(mutate: (filename: string) => Promise<void>) {
         },
       }),
   });
-  const config = await plugin({ collections: [Media] } as Config);
+  const media = mediaCollection({
+    read: async () => assert.fail("unexpected original read"),
+    write: async (key) => mutate(key),
+  });
+  const config = await plugin({ collections: [media] } as Config);
   const collection = {
     ...config.collections![0],
     upload: {

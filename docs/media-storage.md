@@ -1,28 +1,49 @@
-# CMS media storage and migration
+# Public Tigris media and migration
 
-This change prepares the CMS for a coordinated cutover. Keep the frontend on
-ImageKit and the CMS on AWS until both applications can switch together.
-The migration commands never switch the runtime provider or delete objects.
+The frontend serves images and videos directly from the public bucket origin.
+Payload writes originals, named sizes and immutable derivatives to the signed
+Tigris endpoint. Only the migration CLI reads the old AWS media bucket.
+Builds and type generation use isolated placeholder media credentials via
+`apps/cms/scripts/with-build-env.mjs`. The running apps require real settings.
 
 ## Configure each environment
 
-- Existing deployments keep `MEDIA_S3_BUCKET`, `MEDIA_S3_REGION`,
-  `MEDIA_S3_ACCESS_KEY_ID`, `MEDIA_S3_SECRET_ACCESS_KEY` and `IMAGEKIT_BASE_URL`.
-  No new variables are needed. If adding target variables to a running AWS CMS,
-  set **`MEDIA_STORAGE_PROVIDER=aws` first**. Otherwise target variables select
-  Tigris and incomplete configuration fails startup.
-- Configure a dedicated target for each database. Use
-  `MEDIA_STORAGE_ENDPOINT=https://fly.storage.tigris.dev`,
-  `MEDIA_STORAGE_REGION=auto`, `MEDIA_STORAGE_BUCKET`,
-  `MEDIA_STORAGE_ACCESS_KEY_ID`, `MEDIA_STORAGE_SECRET_ACCESS_KEY` and
-  `MEDIA_PUBLIC_BASE_URL` (the public HTTPS origin). The CMS uses the signed
-  endpoint for storage and the public origin for alt-text generation. Use
-  `MEDIA_STORAGE_PROVIDER=tigris` at cutover. Confirm ordinary PUTs are
-  publicly readable on the intended origin before relying on delivery.
+Use separate buckets and databases for local development, E2E, previews,
+staging and production. Confirm anonymous HTTPS GETs work for ordinary PUTs
+before deploying. Only upload content suitable for public distribution.
+Object ACLs are unnecessary.
+
+- Set `MEDIA_PUBLIC_BASE_URL` in both GitHub environments for the pair
+  (`<environment>-frontend` and `<environment>-cms`). Use the same public
+  HTTPS origin without a path or credentials. The frontend needs no keys.
+- In the CMS environment also set `MEDIA_STORAGE_ENDPOINT`
+  (`https://t3.storage.dev` or `https://fly.storage.tigris.dev`),
+  `MEDIA_STORAGE_REGION=auto` and `MEDIA_STORAGE_BUCKET`. Scope
+  `MEDIA_STORAGE_ACCESS_KEY_ID` and `MEDIA_STORAGE_SECRET_ACCESS_KEY`
+  Fly secrets to this CMS and its bucket. Remove any legacy
+  `MEDIA_STORAGE_PROVIDER=aws` override at cutover. Do not change the staging
+  database connection.
+- For new preview CMS apps set repository secrets
+  `PREVIEW_MEDIA_STORAGE_ACCESS_KEY_ID`, `PREVIEW_MEDIA_STORAGE_SECRET_ACCESS_KEY`
+  and `PREVIEW_TIGRIS_DATABASE_URI`. Use a migrated **separate database copy**.
+  Suspended older previews can still wake and write to the old database.
+  The workflow never falls back to `PREVIEW_DATABASE_URI`.
+- For E2E use the same four variables and two secrets with the `E2E_TESTS_`
+  prefix in GitHub and locally for both Compose and Playwright. Use a dedicated
+  public test bucket, with credentials limited to that bucket. The Playwright
+  upload test targets a local CMS, checks anonymous original, WebP and JPEG
+  reads against decoded sizes and hashes, then checks the rendered page.
+  It deletes the test documents through Payload and only deletes derivatives
+  keyed to the random fixture's hash. The test runs in the Build workflow.
+- For local development see `apps/cms/.env.example` and set the same
+  `MEDIA_PUBLIC_BASE_URL` in `apps/frontend/.env`.
+
+## Migration settings
+
 - Run maintenance in the CMS image with the same `DATABASE_URI` as the
   environment being migrated, including its database name. The CLI reads
-  MongoDB directly and always targets the new storage settings, independent
-  of the CMS runtime provider. It needs neither Payload startup nor frontend
+  MongoDB directly and always targets the new storage settings, regardless
+  of legacy runtime provider flags. It needs neither Payload startup nor frontend
   credentials. Supply secrets through the private machine environment. Never
   pass credentials on the command line or print the environment.
 - Only copy and verify-copy use AWS. They can use the existing `MEDIA_S3_*`
@@ -50,9 +71,12 @@ AWS_PROFILE=website pnpm --filter @fxmk/cms media verify-copy dry-run
 
 1. Start in staging. Take a consistent backup and verify the intended database,
    bucket, public origin and source. Upgrade every writer sharing this database
-   to the compatible CMS in AWS mode, including suspended previews. Stop any
-   uncoordinated imports, restores and direct storage writes. No other database
-   may write to the target bucket. Keep the old objects for rollback.
+   to the previous migration-compatible CMS in AWS mode, or stop those writers.
+   Isolate suspended previews as described above. Stop uncoordinated imports,
+   restores and direct storage writes. No other database may write to the
+   target bucket. Keep the old objects, application images and configuration
+   for rollback. Run migration from a separate maintenance process so staging
+   target settings cannot switch a live writer early.
 2. In a private Fly machine running this CMS image, use the following shell
    commands. The same commands work locally after replacing the function with
    `media() { pnpm --filter @fxmk/cms media "$@"; }`. Keep reports private.
@@ -112,8 +136,15 @@ media verify dry-run
    objects, run `MEDIA_REGENERATE_ALL=true media backfill apply` then verify.
    Verification checks recipe completeness, focal points, original and
    derivative hashes, and the presence of every referenced legacy size.
-7. Keep writes paused through the separate frontend and configuration rollout.
-   Verify public URLs for originals, thumbnails, crops, icons, video and
+7. Leave writes paused through deployment of both apps. For a future
+   production rollout, first verify staging, the production backup, migration
+   reports, public reads, matching GitHub environment settings, Fly secrets
+   and rollback images. Only then may the production operator set the repository
+   variable `PRODUCTION_TIGRIS_READY=true` to allow the manual Deploy workflow.
+   Both production jobs are blocked by default. This switch does not perform
+   the migration or release. Staging deploys automatically from main, so
+   complete its migration before merging.
+8. Verify public URLs for originals, thumbnails, crops, icons, video and
    social previews. Check admin previews and all active CMS versions.
    Remove migration-only credentials. Unset any environment pause on all
    writers, then run the following in the maintenance shell.
@@ -122,8 +153,9 @@ media verify dry-run
 media resume apply
 ```
 
-Before resuming, rollback can keep both apps on AWS/ImageKit. Recheck AWS
-originals and sizes, then resume with the same target settings. After new
+Before resuming, roll back by restoring both previous application images
+and their previous configuration together. Recheck AWS originals and sizes,
+then resume with the same migration target settings. After new
 Tigris writes, pause again and reconcile those changes before rolling back.
 Do not switch to a stale AWS copy.
 
@@ -144,6 +176,14 @@ at least 14 days of private access before deletion. This version performs no
 retirement or cleanup.
 
 ## Image contract
+
+The frontend selects the requested WebP preset and advertises actual widths
+in `srcset`. CSS uses focal coordinates relative to the selected crop. Open
+Graph and RSS use the Open Graph JPEG. Twitter uses its own JPEG. If a
+manifest or preset is missing, use the versioned original with its own MIME
+type and known dimensions. Only advertise an exact-size PNG for the 96 and
+180 pixel links and 192 and 512 pixel web manifest entries. Omit unavailable
+sizes. SVG, ICO, video and the CMS alt-text endpoint use original object keys.
 
 The Tigris CMS keeps Payload sizes, thumbnails and the focal editor. Sharp
 generates derivatives for static JPEG, PNG, WebP, AVIF and HEIF/HEIC images

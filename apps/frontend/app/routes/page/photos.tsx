@@ -26,9 +26,8 @@ export function Photos({ photos }: PhotosProps) {
           >
             <MediaImage
               media={photo.image}
-              preferredSize="small"
               sizes="(min-width: 640px) 18rem, 11rem"
-              crop={{ aspectRatio: 9 / 10, widths: [176, 352, 288, 576] }}
+              preset="column"
               className="absolute inset-0 h-full w-full object-cover"
             />
           </div>

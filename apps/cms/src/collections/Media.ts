@@ -1,5 +1,5 @@
 import { APIError, type CollectionConfig } from "payload";
-import { runtimeStorage, createStore } from "../media/storage";
+import type { MediaStore } from "../media/storage";
 import { MediaError } from "../media/errors";
 import { optimizeMedia, mediaFileFetchOptions } from "../media/hooks";
 import { registerWriter, finishWriter, isMediaWrite } from "../media/writers";
@@ -13,8 +13,7 @@ import {
 
 import { generateAltTextEndpoint } from "./generate-alt-text-endpoint";
 
-const storage = runtimeStorage();
-export const Media: CollectionConfig = {
+export const mediaCollection = (store: MediaStore): CollectionConfig => ({
   slug: "media",
   endpoints: [generateAltTextEndpoint],
   hooks: {
@@ -42,11 +41,7 @@ export const Media: CollectionConfig = {
         await finishWriter(req);
       },
     ],
-    beforeChange: [
-      optimizeMedia(
-        storage.publicBaseUrl !== undefined ? createStore(storage) : undefined,
-      ),
-    ],
+    beforeChange: [optimizeMedia(store)],
   },
   fields: [
     {
@@ -99,9 +94,7 @@ export const Media: CollectionConfig = {
     },
   ],
   upload: {
-    ...(storage.publicBaseUrl
-      ? mediaFileFetchOptions(process.env.SERVER_URL)
-      : {}),
+    ...mediaFileFetchOptions(process.env.SERVER_URL),
     disableLocalStorage: true,
     mimeTypes: ["image/*", "video/*"],
     displayPreview: true,
@@ -109,4 +102,4 @@ export const Media: CollectionConfig = {
     focalPoint: true,
     imageSizes: mediaImageSizes,
   },
-};
+});

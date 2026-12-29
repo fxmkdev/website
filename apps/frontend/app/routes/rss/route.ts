@@ -2,13 +2,11 @@ import { getCanonicalRequestUrl } from "~/utils/routing";
 import type { Route } from "./+types/route";
 import { getMeta, getPosts, tryGetPage } from "~/utils/cms-data.server";
 import { parseISO, format } from "date-fns";
-import { getSocialImageUrl } from "~/utils/page-meta";
+import { iconUrl, originalUrl, socialImage } from "~/utils/media-image";
 import { getEnvironment } from "~/utils/environment.server";
-import type { Media, Post } from "@fxmk/payload-types";
+import type { Post } from "@fxmk/payload-types";
 
 const rssDateFormat = "eee, dd MMM yyyy HH:mm:ss xx";
-const rssImageWidth = 1200;
-const rssImageHeight = 630;
 
 export async function loader({ request, url }: Route.LoaderArgs) {
   const [meta, page, posts] = await Promise.all([
@@ -18,7 +16,10 @@ export async function loader({ request, url }: Route.LoaderArgs) {
   ]);
 
   if (!page) throw new Response(null, { status: 404, statusText: "Not Found" });
-  const environment = getEnvironment(request, url);
+  const { mediaPublicBaseUrl: base } = getEnvironment(request, url);
+  const cover = socialImage(base, page.meta?.image, "opengraph");
+  const icon = iconUrl(base, meta.favicon, 96);
+  const logo = originalUrl(base, meta.faviconSvg);
 
   const channelLastChanged = posts
     .map((p) => p.publishedAt)
@@ -35,9 +36,9 @@ export async function loader({ request, url }: Route.LoaderArgs) {
          <ttl>60</ttl>
          <lastBuildDate>${channelLastChanged}</lastBuildDate>
          <atom:link href="${getCanonicalRequestUrl(request, url)}" rel="self" type="application/rss+xml" />
-         <webfeeds:cover image="${getSocialImageUrl(page.meta!, 2400, 1260, environment)}" />
-         <webfeeds:icon>${getCanonicalUrl(request, url, "/favicon-96x96.png")}</webfeeds:icon>
-         <webfeeds:logo>${getCanonicalUrl(request, url, "/favicon.svg")}</webfeeds:logo>
+         ${cover ? `<webfeeds:cover image="${cover.src}" />` : ""}
+         ${icon ? `<webfeeds:icon>${icon}</webfeeds:icon>` : ""}
+         ${logo ? `<webfeeds:logo>${logo}</webfeeds:logo>` : ""}
          <webfeeds:accentColor>#2dd4bf</webfeeds:accentColor>
          ${posts
            .map((post) => {
@@ -49,7 +50,7 @@ export async function loader({ request, url }: Route.LoaderArgs) {
              ${publishedAt ? `<pubDate>${format(parseISO(publishedAt), rssDateFormat)}</pubDate>` : ""}
              <link>${getCanonicalUrl(request, url, `/articles/${slug}`)}</link>
              <guid>${getCanonicalUrl(request, url, `/articles/${slug}`)}</guid>
-             ${getItemImageTags(post, environment)}
+             ${getItemImageTags(post, base)}
            </item>`;
            })
            .join("")}
@@ -74,25 +75,13 @@ function cdata(s: string) {
   return `<![CDATA[${s}]]>`;
 }
 
-function getItemImageTags(
-  post: Post,
-  environment: ReturnType<typeof getEnvironment>,
-) {
-  const image = post.meta?.image;
-  if (!isMedia(image)) return "";
-
-  const imageUrl = getSocialImageUrl(
-    { image },
-    rssImageWidth,
-    rssImageHeight,
-    environment,
-  );
-  const type = image.mimeType ?? "";
-
-  return `<media:content url="${imageUrl}" medium="image" type="${type}" width="${rssImageWidth}" height="${rssImageHeight}" />
-             <media:thumbnail url="${imageUrl}" width="${rssImageWidth}" height="${rssImageHeight}" />`;
-}
-
-function isMedia(image: Media | string | null | undefined): image is Media {
-  return typeof image === "object" && !!image?.filename;
+function getItemImageTags(post: Post, base: string) {
+  const image = socialImage(base, post.meta?.image, "opengraph");
+  if (!image) return "";
+  const { src, width, height, mimeType } = image;
+  const dimensions =
+    width && height ? ` width="${width}" height="${height}"` : "";
+  const type = mimeType ? ` type="${mimeType}"` : "";
+  return `<media:content url="${src}" medium="image"${type}${dimensions} />
+             <media:thumbnail url="${src}"${dimensions} />`;
 }

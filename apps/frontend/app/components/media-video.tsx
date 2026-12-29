@@ -1,3 +1,4 @@
+import { originalUrl } from "~/utils/media-image";
 import type { Media } from "@fxmk/payload-types";
 import { useEnvironment } from "~/utils/environment";
 
@@ -5,12 +6,13 @@ type MediaVideoProps = {
   media: Media | string;
 };
 export function MediaVideo({ media }: MediaVideoProps) {
-  const { imagekitBaseUrl } = useEnvironment();
+  const { mediaPublicBaseUrl } = useEnvironment();
 
-  if (typeof media !== "object") return null;
+  const src = originalUrl(mediaPublicBaseUrl, media);
+  if (!src || typeof media !== "object") return null;
   return (
     <video
-      src={`${imagekitBaseUrl}/${media.filename}`}
+      src={src}
       autoPlay
       muted
       loop

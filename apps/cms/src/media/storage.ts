@@ -57,31 +57,16 @@ export function targetStorage(env: Env = process.env) {
 
 export function runtimeStorage(env: Env = process.env) {
   const provider = env.MEDIA_STORAGE_PROVIDER;
-  if (provider && provider !== "aws" && provider !== "tigris")
+  if (provider && provider !== "tigris")
     throw new MediaError("Invalid MEDIA_STORAGE_PROVIDER");
+  const storage = targetStorage(env);
   if (
-    provider === "tigris" ||
-    (!provider &&
-      Object.keys(env).some(
-        (name) =>
-          (name.startsWith("MEDIA_STORAGE_") ||
-            name === "MEDIA_PUBLIC_BASE_URL") &&
-          env[name],
-      ))
+    !["https://fly.storage.tigris.dev", "https://t3.storage.dev"].includes(
+      storage.config.endpoint,
+    )
   )
-    return targetStorage(env);
-  // The existing AWS deployment and offline builds supply no Tigris settings.
-  return {
-    bucket: env.MEDIA_S3_BUCKET!,
-    publicBaseUrl: undefined,
-    config: {
-      region: env.MEDIA_S3_REGION!,
-      credentials: {
-        accessKeyId: env.MEDIA_S3_ACCESS_KEY_ID!,
-        secretAccessKey: env.MEDIA_S3_SECRET_ACCESS_KEY!,
-      },
-    },
-  };
+    throw new MediaError("Expected a Tigris storage endpoint");
+  return storage;
 }
 
 export function copySource(

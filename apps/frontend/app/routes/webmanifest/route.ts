@@ -1,8 +1,7 @@
 import { getMeta } from "~/utils/cms-data.server";
 import { getEnvironment } from "~/utils/environment.server";
 import type { Route } from "./+types/route";
-import { imagekitUrl } from "~/utils/imagekit";
-import type { Media } from "@fxmk/payload-types";
+import { iconUrl } from "~/utils/media-image";
 
 export async function loader({ request, url }: Route.LoaderArgs) {
   const meta = await getMeta();
@@ -15,32 +14,19 @@ export async function loader({ request, url }: Route.LoaderArgs) {
           short_name: meta.siteName,
         }
       : {}),
-    ...(meta.favicon
-      ? {
-          icons: [
+    icons: ([192, 512] as const).flatMap((size) => {
+      const src = iconUrl(environment.mediaPublicBaseUrl, meta.favicon, size);
+      return src
+        ? [
             {
-              src: imagekitUrl(
-                environment.imagekitBaseUrl,
-                (meta.favicon as Media).filename!,
-                [{ format: "png", width: "192", height: "192" }],
-              ),
-              sizes: "192x192",
+              src,
+              sizes: `${size}x${size}`,
               type: "image/png",
               purpose: "maskable",
             },
-            {
-              src: imagekitUrl(
-                environment.imagekitBaseUrl,
-                (meta.favicon as Media).filename!,
-                [{ format: "png", width: "512", height: "512" }],
-              ),
-              sizes: "512x512",
-              type: "image/png",
-              purpose: "maskable",
-            },
-          ],
-        }
-      : {}),
+          ]
+        : [];
+    }),
     ...(meta.themeColor ? { theme_color: meta.themeColor } : {}),
     ...(meta.backgroundColor ? { background_color: meta.backgroundColor } : {}),
     display: "browser",

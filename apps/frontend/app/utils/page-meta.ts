@@ -1,10 +1,9 @@
 import type { Media, Meta } from "@fxmk/payload-types";
-import { getAltFromMedia } from "./media";
-import { imagekitUrl } from "./imagekit";
+import { socialImage } from "./media-image";
 import type { MetaDescriptor } from "react-router";
 
 type Environment = {
-  imagekitBaseUrl: string;
+  mediaPublicBaseUrl: string;
 };
 
 type PageMeta = {
@@ -21,24 +20,48 @@ export function getPageMetaDescriptors(
 ): MetaDescriptor[] {
   const title = pageMeta?.title ?? "";
   const description = pageMeta?.description ?? "";
+  const og = socialImage(
+    environment.mediaPublicBaseUrl,
+    pageMeta?.image,
+    "opengraph",
+  );
+  const twitter = socialImage(
+    environment.mediaPublicBaseUrl,
+    pageMeta?.image,
+    "twitter",
+  );
   return [
     { tagName: "link", rel: "canonical", href: canonicalUrl },
     { title },
     { name: "description", content: description },
-    { name: "og:title", content: title },
-    { name: "og:description", content: description },
+    { property: "og:title", content: title },
+    { property: "og:description", content: description },
     ...(siteMeta.locale
-      ? [{ name: "og:locale", content: siteMeta.locale }]
+      ? [{ property: "og:locale", content: siteMeta.locale }]
       : []),
-    { name: "og:type", content: "website" },
+    { property: "og:type", content: "website" },
     ...(siteMeta.siteName
-      ? [{ name: "og:site_name", content: siteMeta.siteName }]
+      ? [{ property: "og:site_name", content: siteMeta.siteName }]
       : []),
     {
-      name: "og:url",
+      property: "og:url",
       content: canonicalUrl,
     },
-    ...getOpenGraphImageMeta(pageMeta, environment),
+    ...(og
+      ? [
+          { property: "og:image", content: og.src },
+          { property: "og:image:alt", content: og.alt },
+          ...(og.mimeType
+            ? [{ property: "og:image:type", content: og.mimeType }]
+            : []),
+          ...(og.width && og.height
+            ? [
+                { property: "og:image:width", content: String(og.width) },
+                { property: "og:image:height", content: String(og.height) },
+              ]
+            : []),
+        ]
+      : []),
     {
       name: "twitter:card",
       content: "summary_large_image",
@@ -51,83 +74,11 @@ export function getPageMetaDescriptors(
       name: "twitter:description",
       content: description,
     },
-    ...getTwitterCardImageMeta(pageMeta, environment),
+    ...(twitter
+      ? [
+          { name: "twitter:image", content: twitter.src },
+          { name: "twitter:image:alt", content: twitter.alt },
+        ]
+      : []),
   ];
-}
-
-function getTwitterCardImageMeta(
-  meta: PageMeta | undefined,
-  environment: Environment,
-): { name: string; content: string }[] {
-  const image = meta?.image;
-  if (!image) {
-    return [];
-  }
-
-  if (typeof image !== "object") {
-    throw new Error("Invalid image");
-  }
-
-  return [
-    {
-      name: "twitter:image",
-      content: getSocialImageUrl(meta, 2400, 1200, environment),
-    },
-    {
-      name: "twitter:image:alt",
-      content: getAltFromMedia(image) ?? "",
-    },
-  ];
-}
-
-function getOpenGraphImageMeta(
-  meta: PageMeta | undefined,
-  environment: Environment,
-): { name: string; content: string }[] {
-  const image = meta?.image;
-  if (!image) {
-    return [];
-  }
-
-  if (typeof image !== "object") {
-    throw new Error("Invalid image");
-  }
-
-  const width = 1200;
-  const height = 630;
-
-  return [
-    {
-      name: "og:image",
-      content: getSocialImageUrl(meta, width, height, environment),
-    },
-    {
-      name: "og:image:alt",
-      content: getAltFromMedia(image) ?? "",
-    },
-    { name: "og:image:type", content: image.mimeType ?? "" },
-    { name: "og:image:width", content: width.toString() },
-    { name: "og:image:height", content: height.toString() },
-  ];
-}
-
-export function getSocialImageUrl(
-  meta: PageMeta | undefined,
-  width: number,
-  height: number,
-  environment: Environment,
-) {
-  const image = meta?.image;
-  if (typeof image !== "object") {
-    throw new Error("Invalid image");
-  }
-
-  if (!image?.filename) return "";
-
-  return imagekitUrl(environment.imagekitBaseUrl, image.filename, [
-    {
-      width: width.toString(),
-      height: height.toString(),
-    },
-  ]);
 }

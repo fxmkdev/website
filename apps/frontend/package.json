@@ -15,7 +15,6 @@
     "@fxmk/payload-types": "workspace:../../libs/payload-types",
     "@fxmk/shared": "workspace:../../libs/shared",
     "@headlessui/react": "^2.2.10",
-    "@imagekit/javascript": "^5.4.0",
     "@payloadcms/live-preview-react": "^3.97.0",
     "@react-router/node": "^8.5.2",
     "@react-router/serve": "^8.5.2",
