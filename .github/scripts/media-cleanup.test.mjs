@@ -14,6 +14,7 @@ const env = {
   FLY_API_TOKEN: "fixture",
   FLY_ORG: "example",
   MEDIA_CLEANUP_DATABASE: "payload",
+  MEDIA_CLEANUP_DATABASE_HOST_SHA256: "1".repeat(64),
 };
 const cms = {
   id: "cms",
@@ -94,6 +95,7 @@ test("reject wrong target, ambiguous deployments and stale writers", () => {
 });
 
 const metrics = {
+  stage: "complete",
   records: 2,
   objects: 10,
   referenced: 9,
@@ -106,7 +108,7 @@ const metrics = {
   overLimit: 0,
   failed: 0,
 };
-test("only validated numeric counters reach summaries", () => {
+test("only allowlisted stages and validated numeric counters reach summaries", () => {
   const response = (data) =>
     JSON.stringify(
       { message: "MEDIA_CLEANUP " + JSON.stringify(data) },
@@ -118,6 +120,11 @@ test("only validated numeric counters reach summaries", () => {
     metrics,
   );
   assert.throws(() => reportFromLogs(response({ ...metrics, failed: "0" })));
+  assert.throws(() =>
+    reportFromLogs(response({ ...metrics, stage: "private://example" })),
+  );
+  const retained = { ...metrics, stage: "claim-retained", failed: 1 };
+  assert.deepEqual(reportFromLogs(response(retained)), retained);
   assert.throws(() =>
     reportFromLogs(response(metrics) + "\n" + response(metrics)),
   );
@@ -225,4 +232,30 @@ test("launch isolated worker, require exit and verify scoped teardown even on fa
     );
     if (!options.stuck) assert.deepEqual(machines, [cms]);
   }
+});
+
+test("stale mutating retry cannot launch but still permits teardown", async () => {
+  const retry = {
+    ...env,
+    GITHUB_RUN_ATTEMPT: "2",
+    MODE: "apply",
+    POLICY: "delete",
+  };
+  assert.throws(() => worker(retry, [cms]));
+  assert.throws(() =>
+    worker({ ...env, MEDIA_CLEANUP_DATABASE_HOST_SHA256: "" }, [cms]),
+  );
+  assert.equal(
+    worker({ ...retry, MODE: "dry-run" }, [cms]).init.cmd.at(-1),
+    "dry-run",
+  );
+  const { api, machines } = fly();
+  const name = "media-cleanup-12-2";
+  machines.push({
+    name,
+    id: "worker",
+    config: { metadata: { cleanup_run: name }, services: [] },
+  });
+  await execute(retry, "destroy", {}, api);
+  assert.deepEqual(machines, [cms]);
 });

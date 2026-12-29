@@ -179,3 +179,81 @@ test("reference, tag, identity or ACL drift under lock prevents a planned deleti
     assert.equal(state.held, scenario === "timeout");
   }
 });
+
+test("retirement checks tag capacity in dry run and apply before claiming", async () => {
+  for (const count of [8, 9])
+    for (const apply of [false, true]) {
+      const { db, store, state } = await fixture();
+      const tags = Array.from({ length: count }, (_, i) => ({
+        Key: String(i),
+        Value: "other",
+      }));
+      state.tags = tags;
+      const report = summary();
+      const run = cleanup(db, store, { apply, policy: "retire" }, report);
+      if (count === 9) {
+        await assert.rejects(run, /capacity/);
+        assert.equal(state.claims, 0);
+        assert.deepEqual(state.mutations, []);
+      } else {
+        await run;
+        assert.equal(report.wouldRetire, 1);
+        assert.equal(report.retired, Number(apply));
+        assert.deepEqual(state.tags.slice(0, count), tags);
+      }
+      assert.equal(state.held, false);
+    }
+});
+
+test("recheck capacity and distinguish failed reads from uncertain writes", async () => {
+  for (const scenario of ["capacity", "read", "write"]) {
+    const { db, store, state, send } = await fixture();
+    Object.assign(store.client, {
+      send: async (c: Parameters<typeof send>[0]) => {
+        if (state.held && scenario === "capacity")
+          state.tags = Array.from({ length: 9 }, (_, i) => ({
+            Key: String(i),
+            Value: "other",
+          }));
+        if (
+          scenario === "read" &&
+          !state.visible &&
+          c.constructor.name === "GetObjectAclCommand"
+        )
+          throw new Error("timeout");
+        if (
+          scenario === "write" &&
+          c.constructor.name === "PutObjectTaggingCommand"
+        )
+          throw new Error("timeout");
+        return send(c);
+      },
+    });
+    await assert.rejects(cleanup(db, store, apply, summary()));
+    assert.equal(state.held, scenario === "write");
+    assert.equal(state.mutations.length, scenario === "capacity" ? 0 : 1);
+  }
+});
+
+test("reject impossible crops but include outputs limited by the original or preset", async () => {
+  const key = (geometry: string) =>
+    unused
+      .replace("square-36x36", geometry)
+      .replace(".webp", geometry.startsWith("column") ? ".webp" : ".jpg");
+  for (const geometry of [
+    "column-576x1",
+    "opengraph-1200x1",
+    "twitter-2400x1",
+    "twitter-3x2",
+  ])
+    assert.equal(generatedHash(key(geometry)), undefined);
+  for (const geometry of [
+    "column-576x640",
+    "column-17x18",
+    "column-17x19",
+    "opengraph-1200x630",
+    "twitter-3x1",
+    "twitter-2400x1200",
+  ])
+    assert.ok(generatedHash(key(geometry)), geometry);
+});

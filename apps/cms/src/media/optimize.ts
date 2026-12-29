@@ -165,6 +165,44 @@ function outputSize(
   return { w, h };
 }
 
+/** Check whether any source could produce this v1 output. For a crop the
+ * limiting dimension is either the source width, the minimum source height
+ * allowing that width, or the preset cap. Use the encoder's actual rounding.
+ */
+export function feasibleOutput(
+  preset: string,
+  ext: string,
+  w: number,
+  h: number,
+) {
+  return recipes.some((recipe) => {
+    const { format, ratio, width } = recipe;
+    if (
+      recipe.preset !== preset ||
+      (format === "jpeg" ? "jpg" : format) !== ext ||
+      w > width
+    )
+      return false;
+    if (format === "png") return w === width && h === width;
+    if (!ratio) return h <= webpLimit;
+    // At twice the largest target, the other axis cannot limit these crops.
+    const large = 6400;
+    const minHeight = Math.ceil(w / ratio);
+    return [
+      [w, large],
+      [large, minHeight],
+      [large, minHeight + 1],
+      [large, large],
+    ].some(([x, y]) => {
+      const result = outputSize(
+        cropRegion(x, y, ratio, { x: 50, y: 50 }),
+        recipe,
+      );
+      return result.w === w && result.h === h;
+    });
+  });
+}
+
 export async function planImage(input: Buffer, point: Point) {
   const metadata = await sharp(input).metadata();
   if (!canOptimizeImage(input, metadata)) return null;

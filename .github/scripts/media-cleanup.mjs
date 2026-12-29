@@ -43,7 +43,10 @@ export function worker(env, machines) {
   const { TARGET, MODE, POLICY } = env;
   validate(env, TARGET, MODE, POLICY);
   const target = targets[TARGET];
+  // Failed-job reruns can reuse the previous select job's policy.
+  assert(MODE !== "apply" || env.GITHUB_RUN_ATTEMPT === "1");
   assert(env.MEDIA_CLEANUP_DATABASE === target.database);
+  assert(/^[0-9a-f]{64}$/.test(env.MEDIA_CLEANUP_DATABASE_HOST_SHA256));
   const deployed = machines.filter(
     (m) =>
       !(
@@ -71,6 +74,8 @@ export function worker(env, machines) {
     env: {
       ...target.env,
       MEDIA_CLEANUP_DATABASE: target.database,
+      MEDIA_CLEANUP_DATABASE_HOST_SHA256:
+        env.MEDIA_CLEANUP_DATABASE_HOST_SHA256,
       MEDIA_CLEANUP_POLICY: POLICY,
     },
     init: {
@@ -108,7 +113,20 @@ export function reportFromLogs(text) {
   assert(
     metrics.every((k) => Number.isSafeInteger(result[k]) && result[k] >= 0),
   );
-  return Object.fromEntries(metrics.map((k) => [k, result[k]]));
+  assert(
+    [
+      "target",
+      "database",
+      "gate",
+      "references",
+      "inventory",
+      "recheck",
+      "mutation",
+      "claim-retained",
+      "complete",
+    ].includes(result.stage),
+  );
+  return Object.fromEntries([...metrics, "stage"].map((k) => [k, result[k]]));
 }
 
 async function logs(app, id) {
@@ -251,7 +269,12 @@ export async function execute(
     const prior = await startWorker(api, url, expected, delay);
     const success = await completed(() => api(url), prior, delay);
     Object.assign(metrics, await readLogs(app, created.id));
-    assert(success && metrics.failed === 0 && metrics.records > 0);
+    assert(
+      success &&
+        metrics.stage === "complete" &&
+        metrics.failed === 0 &&
+        metrics.records > 0,
+    );
     if (env.MODE === "dry-run")
       assert(metrics.retired === 0 && metrics.deleted === 0);
   } finally {

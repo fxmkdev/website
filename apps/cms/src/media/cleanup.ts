@@ -1,11 +1,17 @@
 import { DeleteObjectCommand, type S3Client } from "@aws-sdk/client-s3";
 import { isDeepStrictEqual } from "node:util";
 import type { Db } from "mongodb";
-import { objectAccess, preserved, retirementTime } from "./access";
+import {
+  objectAccess,
+  preserved,
+  retirementTime,
+  retirementTags,
+  storageMutation,
+} from "./access";
 import { generatedHash, inventory, references } from "./cleanup-inventory";
 import { coordination } from "./coordination";
 import { readObject } from "./copy";
-import { MediaError, UncertainMutation } from "./errors";
+import { MediaError } from "./errors";
 import { checksum } from "./optimize";
 
 type Store = { client: S3Client; bucket: string };
@@ -18,6 +24,7 @@ type Candidate = NonNullable<Awaited<ReturnType<typeof inspect>>>;
 const retention = 14 * 86400000;
 export function summary() {
   return {
+    stage: "target",
     records: 0,
     objects: 0,
     referenced: 0,
@@ -70,6 +77,7 @@ async function inspect(
     : now - start >= retention
       ? "delete"
       : "retain";
+  if (action === "retire") retirementTags(tags);
   return { key, etag, modified, tags, visible, action } as const;
 }
 
@@ -111,26 +119,20 @@ async function plan(store: Store, refs: Refs, report: Report) {
 
 async function mutate(store: Store, item: Candidate, report: Report) {
   const { client, bucket } = store;
-  try {
-    if (item.action === "retire") {
-      await objectAccess(client, bucket).retire(item.key, item.tags);
-      report.retired++;
-    } else if (item.action === "delete") {
-      await client.send(
+  if (item.action === "retire") {
+    await objectAccess(client, bucket).retire(item.key, item.tags);
+    report.retired++;
+  } else if (item.action === "delete") {
+    await storageMutation(
+      client.send(
         new DeleteObjectCommand({
           Bucket: bucket,
           Key: item.key,
           IfMatch: item.etag,
         }),
-      );
-      report.deleted++;
-    }
-  } catch (error) {
-    const status = (error as { $metadata?: { httpStatusCode?: number } })
-      ?.$metadata?.httpStatusCode;
-    if (!status || status === 408 || status >= 500)
-      throw new UncertainMutation("Cleanup claim retained for reconciliation");
-    throw error;
+      ),
+    );
+    report.deleted++;
   }
 }
 
@@ -140,18 +142,26 @@ export async function cleanup(
   { apply, policy }: Options,
   report: Report,
 ) {
+  report.stage = "gate";
   const gate = coordination(db);
   let revision = await gate.revision();
+  report.stage = "references";
   const refs = await references(db, store);
+  report.stage = "inventory";
   const candidates = await plan(store, refs, report);
+  report.stage = "gate";
   if (revision !== (await gate.revision()))
     throw new MediaError("Concurrent media operation");
-  if (!apply) return;
+  if (!apply) {
+    report.stage = "complete";
+    return;
+  }
   const enabled = candidates.filter(
     (item) => policy === "both" || policy === item.action,
   );
   for (const item of enabled) {
     revision = await gate.cleanupBatch(revision, [item.key], async () => {
+      report.stage = "recheck";
       const current = await references(db);
       if (
         !isDeepStrictEqual(refs, current) ||
@@ -161,7 +171,10 @@ export async function cleanup(
         )
       )
         throw new MediaError("Inventory changed");
+      report.stage = "mutation";
       await mutate(store, item, report);
+      report.stage = "gate";
     });
   }
+  report.stage = "complete";
 }

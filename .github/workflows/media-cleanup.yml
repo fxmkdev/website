@@ -73,6 +73,7 @@ jobs:
         id: worker
         env:
           FLY_API_TOKEN: ${{ secrets.MEDIA_CLEANUP_FLY_TOKEN }}
+          MEDIA_CLEANUP_DATABASE_HOST_SHA256: ${{ secrets.MEDIA_CLEANUP_DATABASE_HOST_SHA256 }}
         run: node .github/scripts/media-cleanup.mjs run
       - name: Verify removal even after cancellation
         if: always() && steps.worker.outcome != 'skipped' && steps.worker.outcome != ''

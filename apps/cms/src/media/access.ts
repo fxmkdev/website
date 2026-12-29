@@ -7,7 +7,7 @@ import {
   type S3Client,
   type Tag,
 } from "@aws-sdk/client-s3";
-import { MediaError } from "./errors";
+import { MediaError, UncertainMutation } from "./errors";
 
 const retired = "retired-at";
 const since = "media-private-since";
@@ -18,6 +18,28 @@ export function preserved(tags: Tags) {
   keep.delete(retired);
   keep.delete(since);
   return keep;
+}
+
+export function retirementTags(current: Tags) {
+  const next = preserved(current);
+  if (next.size > 8) throw new MediaError("Insufficient tag capacity");
+  return next;
+}
+
+// Only rejected write requests with ambiguous outcomes retain a claim.
+// Local validation and post-write GET failures cannot leave a request in flight.
+export async function storageMutation(pending: Promise<unknown>) {
+  try {
+    await pending;
+  } catch (error) {
+    const meta = (
+      error as { $metadata?: { httpStatusCode?: number; attempts?: number } }
+    )?.$metadata;
+    const status = meta?.httpStatusCode;
+    if (!status || status === 408 || status >= 500 || (meta?.attempts ?? 1) > 1)
+      throw new UncertainMutation("Uncertain storage write");
+    throw error;
+  }
 }
 
 export function retirementTime(tags: Tags) {
@@ -91,10 +113,15 @@ export function objectAccess(client: S3Client, Bucket: string) {
   async function replace(Key: string, next: Tags) {
     const TagSet: Tag[] = [...next].map(([Key, Value]) => ({ Key, Value }));
     if (TagSet.length)
-      await client.send(
-        new PutObjectTaggingCommand({ Bucket, Key, Tagging: { TagSet } }),
+      await storageMutation(
+        client.send(
+          new PutObjectTaggingCommand({ Bucket, Key, Tagging: { TagSet } }),
+        ),
       );
-    else await client.send(new DeleteObjectTaggingCommand({ Bucket, Key }));
+    else
+      await storageMutation(
+        client.send(new DeleteObjectTaggingCommand({ Bucket, Key })),
+      );
     await verifyTags(Key, next);
   }
 
@@ -104,11 +131,12 @@ export function objectAccess(client: S3Client, Bucket: string) {
     return keep;
   }
   async function retire(Key: string, current: Tags) {
-    const next = preserved(current);
-    if (next.size > 8) throw new MediaError("Insufficient tag capacity");
+    const next = retirementTags(current);
     // Invalidate stale clocks before changing visibility, including on retries.
     await clearRetirement(Key, current);
-    await client.send(new PutObjectAclCommand({ Bucket, Key, ACL: "private" }));
+    await storageMutation(
+      client.send(new PutObjectAclCommand({ Bucket, Key, ACL: "private" })),
+    );
     if (await isPublic(Key)) throw new MediaError("Still public");
     const time = new Date().toISOString();
     await replace(Key, next.set(retired, time).set(since, time));

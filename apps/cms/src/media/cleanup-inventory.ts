@@ -6,6 +6,7 @@ import type { MediaRecord } from "./maintenance";
 import {
   isOptimizableImageMimeType,
   matchesPlan,
+  feasibleOutput,
   normalizePoint,
   planImage,
 } from "./optimize";
@@ -19,28 +20,7 @@ export function generatedHash(key: string) {
   if (!match) return;
   const [, x, y, preset, width, height, hash, ext] = match;
   if ([x, y].some((v) => Number(v) > 100 || String(Number(v)) !== v)) return;
-  const w = Number(width),
-    h = Number(height);
-  switch (preset) {
-    case "icon":
-      if (ext === "png" && w === h && [96, 180, 192, 512].includes(w))
-        return hash;
-      break;
-    case "natural":
-      if (ext === "webp" && w <= 3200 && h <= 16383) return hash;
-      break;
-    case "square":
-      if (ext === "webp" && w === h && w <= 1024) return hash;
-      break;
-    case "column":
-      if (ext === "webp" && w <= 576 && h <= 640) return hash;
-      break;
-    case "opengraph":
-      if (ext === "jpg" && w <= 1200 && h <= 630) return hash;
-      break;
-    case "twitter":
-      if (ext === "jpg" && w <= 2400 && h <= 1200) return hash;
-  }
+  if (feasibleOutput(preset, ext, Number(width), Number(height))) return hash;
 }
 
 export async function references(

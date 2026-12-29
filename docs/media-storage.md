@@ -224,7 +224,10 @@ operator clears a confirmed stale claim. Never clear one based on age.
 `apply` on `main`. Repository variables `MEDIA_CLEANUP_STAGING` and
 `MEDIA_CLEANUP_PRODUCTION` independently cap scheduled and manual runs.
 Unset or `off` skips the schedule and blocks manual runs. Manual dry runs
-are always read-only. The schedule uses the selected policy.
+are always read-only. The schedule uses the selected policy. Each apply
+requires a fresh dispatch or scheduled run. Rerunning a failed job can reuse
+the original matrix, so attempts after the first cannot launch mutations.
+Worker removal is still available.
 
 | Policy | Actions allowed on apply |
 | --- | --- |
@@ -246,8 +249,15 @@ are always read-only. The schedule uses the selected policy.
    `main`. Set `MEDIA_CLEANUP_DATABASE=payload`, `FLY_ORG` to the actual
    `organization.slug` from the Fly app details (the alias `personal` may
    differ), and secret `MEDIA_CLEANUP_FLY_TOKEN` to a deploy token scoped
-   to `fxmk-cms-staging`. Rotate before expiry. MongoDB and Tigris
-   credentials remain Fly app secrets. Disable cleanup and drain workers
+   to `fxmk-cms-staging`. Rotate before expiry. Set the separate environment
+   secret `MEDIA_CLEANUP_DATABASE_HOST_SHA256` from the independently verified
+   writer deployment. Lowercase its MongoDB SRV hostname, remove one trailing
+   dot, append the literal `:27017`, then hash those UTF-8 bytes without a
+   newline using SHA-256 and store the lowercase hexadecimal digest. Never
+   print the URI, hostname or pin. The worker checks the parsed SRV host and
+   database name before any database access and rejects non-SRV connections.
+   MongoDB and Tigris credentials remain Fly app secrets.
+   Disable cleanup and drain workers
    before staging secrets, changing configuration or starting a restore.
 3. Set `MEDIA_CLEANUP_STAGING=dry-run`. Dispatch a dry run from main. Compare
    record, object and distinct variant counts with a fresh migration verify.
@@ -292,7 +302,9 @@ Ambiguous ACLs, incomplete scans, concurrent writes, or more than 100 proposed
 changes or 20% of known derivatives stop the run. Inspect the discrepancy
 before retrying. No override is provided.
 
-Each mutation holds an exclusive MongoDB claim and rechecks references,
+Retirement requires space for two clocks alongside up to eight unrelated
+tags. Both planning and rechecking enforce this limit. Each mutation holds
+an exclusive MongoDB claim and rechecks references,
 object identity, ACL and tags. Retirement verifies private access before
 writing identical UTC `retired-at` and `media-private-since` timestamps.
 Missing, mismatched or invalid clocks cannot authorize deletion. A clock
@@ -302,6 +314,12 @@ retirement restarts the clock. Deletion requires a private ACL and uses
 other tags and verifies public delivery before committing the manifest.
 
 ### Stop and recover
+
+The Actions summary includes the last worker stage. Check app and connection
+pins for `target` or `database`, writer and migration activity for `gate`,
+and manifests and storage for `references` or `inventory`. A failed
+`recheck` or `mutation` may follow earlier successful changes. A
+`claim-retained` result indicates a write with an unknown outcome.
 
 Set the policy to `off`, check queued and running jobs and verify worker
 teardown. Keep ACL-aware writers deployed. Reconcile any remaining

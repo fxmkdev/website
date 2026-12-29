@@ -3,7 +3,8 @@ import { MongoClient } from "mongodb";
 import { cleanup, summary } from "./cleanup";
 import targets from "./cleanup-targets.json";
 import { runtimeStorage } from "./storage";
-import { MediaError } from "./errors";
+import { createHash } from "node:crypto";
+import { MediaError, UncertainMutation } from "./errors";
 
 const report = summary();
 
@@ -31,7 +32,17 @@ async function run() {
   )
     throw new MediaError("Invalid cleanup target or mode");
   const { bucket, config } = runtimeStorage();
+  report.stage = "database";
   const mongo = new MongoClient(env.DATABASE_URI);
+  // Use the driver's parsed SRV identity before discovery or database I/O.
+  const host = mongo.options.srvHost?.toLowerCase().replace(/\.$/, "");
+  if (
+    !host ||
+    createHash("sha256")
+      .update(host + ":27017")
+      .digest("hex") !== env.MEDIA_CLEANUP_DATABASE_HOST_SHA256
+  )
+    throw new MediaError("Wrong database deployment");
   const client = new S3Client({
     ...config,
     maxAttempts: 1,
@@ -58,7 +69,8 @@ async function run() {
 }
 
 run()
-  .catch(() => {
+  .catch((error) => {
+    if (error instanceof UncertainMutation) report.stage = "claim-retained";
     report.failed = 1;
     process.exitCode = 1;
   })
