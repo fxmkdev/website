@@ -18,6 +18,7 @@ test.each(["/", "/e2e/page", "/articles/post"])(
   "uses the normalized URL for document and data requests to %s",
   async (pathname) => {
     vi.stubEnv("CANONICAL_HOSTNAME", "canonical.localhost");
+    vi.stubEnv("MEDIA_PUBLIC_BASE_URL", "https://media.example.com");
     const query = "?previewKey=preview-key&livePreviewDocument=post";
     const url = new URL(`http://canonical.localhost${pathname}${query}`);
     const dataPath = pathname === "/" ? "/_.data" : `${pathname}.data`;

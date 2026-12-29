@@ -24,11 +24,25 @@ const legacy = {
   MEDIA_S3_ACCESS_KEY_ID: "source",
   MEDIA_S3_SECRET_ACCESS_KEY: "secret",
 };
-test("legacy deployments and offline builds do not opt into Tigris", () => {
-  assert.equal(runtimeStorage({}).publicBaseUrl, undefined);
+test("runtime requires Tigris even if AWS migration settings are present", () => {
+  assert.throws(() => runtimeStorage({}), /Missing/);
+  assert.throws(() => runtimeStorage(legacy), /Missing/);
+  assert.throws(
+    () =>
+      runtimeStorage({ ...legacy, ...target, MEDIA_STORAGE_PROVIDER: "aws" }),
+    /Invalid/,
+  );
+  assert.throws(
+    () =>
+      runtimeStorage({
+        ...target,
+        MEDIA_STORAGE_ENDPOINT: "https://s3.eu-west-3.amazonaws.com",
+      }),
+    /Tigris/,
+  );
   assert.deepEqual(
-    runtimeStorage(legacy),
-    runtimeStorage({ ...legacy, ...target, MEDIA_STORAGE_PROVIDER: "aws" }),
+    runtimeStorage({ ...target, ...legacy }),
+    targetStorage(target),
   );
   assert.equal(runtimeStorage(target).config.region, "auto");
   assert.throws(

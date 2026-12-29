@@ -122,5 +122,5 @@ export default function Route() {
 }
 
 function MediaBlock({ media }: { media: MediaType | string }) {
-  return <Media media={media} preferredImageSize="large" />;
+  return <Media media={media} />;
 }

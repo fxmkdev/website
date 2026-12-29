@@ -5,7 +5,7 @@ import { loader } from "./route";
 vi.mock("~/utils/cms-data.server", () => ({ getMeta: vi.fn() }));
 
 beforeEach(() => {
-  vi.stubEnv("IMAGEKIT_BASE_URL", "https://ik.imagekit.io/demo");
+  vi.stubEnv("MEDIA_PUBLIC_BASE_URL", "https://media.example.com");
 });
 
 afterEach(() => {
@@ -36,6 +36,6 @@ test("redirects to the configured original ICO asset", async () => {
   const response = await loadFavicon();
   expect(response.status).toBe(302);
   expect(response.headers.get("Location")).toBe(
-    "https://ik.imagekit.io/demo/favicon.ico?tr=f-orig",
+    "https://media.example.com/favicon.ico",
   );
 });

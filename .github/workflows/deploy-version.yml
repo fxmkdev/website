@@ -20,7 +20,17 @@ env:
   FRONTEND_INTERNAL_PORT: 3000
 
 jobs:
+  check-media-cutover:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require verified migration before either production deployment
+        if: inputs.environment == 'production' && vars.PRODUCTION_TIGRIS_READY != 'true'
+        run: |
+          echo "::error::Complete the media cutover in docs/media-storage.md before deploying production."
+          exit 1
+
   frontend-deploy:
+    needs: check-media-cutover
     name: "Frontend: Deploy"
     runs-on: ubuntu-latest
     environment:
@@ -31,6 +41,15 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v7
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+      - name: Validate frontend media origin
+        env:
+          MEDIA_PUBLIC_BASE_URL: ${{ vars.MEDIA_PUBLIC_BASE_URL }}
+        run: node .github/scripts/check-media-origin.mjs
       - name: Set up flyctl
         uses: superfly/flyctl-actions/setup-flyctl@1.6
         with:
@@ -80,7 +99,7 @@ jobs:
             ${{ inputs.environment == 'preview' && format('https://{0}.fly.dev',
             steps.create-app.outputs.cms_app_name) ||
             vars.PAYLOAD_CMS_BASE_URL}}
-          IMAGEKIT_BASE_URL: ${{ vars.IMAGEKIT_BASE_URL }}
+          MEDIA_PUBLIC_BASE_URL: ${{ vars.MEDIA_PUBLIC_BASE_URL }}
           ANALYTICS_DOMAIN: ${{ vars.ANALYTICS_DOMAIN }}
       - name: Deploy frontend
         run: |
@@ -120,6 +139,7 @@ jobs:
           version
 
   cms-deploy:
+    needs: check-media-cutover
     name: "CMS: Deploy"
     runs-on: ubuntu-latest
     environment:
@@ -150,10 +170,10 @@ jobs:
           flyctl ips allocate-v4 --shared --app "$APP_NAME"
           flyctl ips allocate-v6 --app "$APP_NAME"
           flyctl secrets set \
-            DATABASE_URI="${{ secrets.PREVIEW_DATABASE_URI }}" \
+            DATABASE_URI="${{ secrets.PREVIEW_TIGRIS_DATABASE_URI }}" \
             PAYLOAD_SECRET=${{ secrets.PREVIEW_PAYLOAD_SECRET }} \
-            MEDIA_S3_ACCESS_KEY_ID=${{ secrets.PREVIEW_MEDIA_S3_ACCESS_KEY_ID }} \
-            MEDIA_S3_SECRET_ACCESS_KEY="${{ secrets.PREVIEW_MEDIA_S3_SECRET_ACCESS_KEY }}" \
+            MEDIA_STORAGE_ACCESS_KEY_ID=${{ secrets.PREVIEW_MEDIA_STORAGE_ACCESS_KEY_ID }} \
+            MEDIA_STORAGE_SECRET_ACCESS_KEY="${{ secrets.PREVIEW_MEDIA_STORAGE_SECRET_ACCESS_KEY }}" \
             OPENAI_API_KEY="${{ secrets.PREVIEW_OPENAI_API_KEY }}" \
             PREVIEW_KEY="${{ secrets.PREVIEW_PREVIEW_KEY }}" \
             --app $APP_NAME --stage
@@ -176,8 +196,9 @@ jobs:
           FLY_MEMORY: ${{ vars.FLY_MEMORY }}
           FLY_CPU_KIND: ${{ vars.FLY_CPU_KIND }}
           FLY_CPUS: ${{ vars.FLY_CPUS }}
-          MEDIA_S3_REGION: ${{ vars.MEDIA_S3_REGION }}
-          MEDIA_S3_BUCKET: ${{ vars.MEDIA_S3_BUCKET }}
+          MEDIA_STORAGE_ENDPOINT: ${{ vars.MEDIA_STORAGE_ENDPOINT }}
+          MEDIA_STORAGE_REGION: ${{ vars.MEDIA_STORAGE_REGION }}
+          MEDIA_STORAGE_BUCKET: ${{ vars.MEDIA_STORAGE_BUCKET }}
           CACHE_REFRESH_TARGET_TYPE: fly
           CACHE_REFRESH_TARGET_ARG:
             "${{ inputs.environment == 'preview' &&
@@ -190,7 +211,7 @@ jobs:
           SERVER_URL:
             ${{ inputs.environment == 'preview' && format('https://{0}.fly.dev',
             steps.create-app.outputs.app_name) || vars.SERVER_URL }}
-          IMAGEKIT_BASE_URL: ${{ vars.IMAGEKIT_BASE_URL }}
+          MEDIA_PUBLIC_BASE_URL: ${{ vars.MEDIA_PUBLIC_BASE_URL }}
       - name: Deploy CMS
         run: |
           set -o pipefail

@@ -148,7 +148,7 @@ function Avatar({
   large?: boolean;
   avatar: HeaderType["avatar"];
 }) {
-  if (typeof avatar !== "object" || !avatar.sizes?.thumbnail?.url) return null;
+  if (typeof avatar !== "object" || !avatar?.filename) return null;
   return (
     <Link
       to="/"
@@ -158,9 +158,9 @@ function Avatar({
     >
       <MediaImage
         media={avatar}
-        preferredSize="thumbnail"
+        preferredWidth={large ? 128 : 72}
         sizes={large ? "4rem" : "2.25rem"}
-        crop={{ aspectRatio: 1, widths: large ? [64, 128] : [36, 72] }}
+        preset="square"
         className={clsx(
           "rounded-full bg-zinc-100 object-cover dark:bg-zinc-800",
           large ? "h-16 w-16" : "h-9 w-9",

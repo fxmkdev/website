@@ -27,10 +27,11 @@ export const generateAltTextEndpoint: Endpoint = {
       throw new Error("Only images are supported");
     }
 
-    const base = runtimeStorage().publicBaseUrl;
-    const publicImageUrl = base
-      ? publicMediaUrl(base, mediaObjectKey(media))
-      : `${process.env.IMAGEKIT_BASE_URL}/${media.filename!}`;
+    const publicImageUrl = publicMediaUrl(
+      runtimeStorage().publicBaseUrl,
+      mediaObjectKey(media),
+      media.updatedAt,
+    );
 
     console.log(`Generating alt text for ${publicImageUrl}`);
     const altText = await generateAltText(publicImageUrl);

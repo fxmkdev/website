@@ -142,9 +142,6 @@ importers:
       '@headlessui/react':
         specifier: ^2.2.10
         version: 2.2.10(react-dom@19.2.9(react@19.2.9))(react@19.2.9)
-      '@imagekit/javascript':
-        specifier: ^5.4.0
-        version: 5.4.0
       '@payloadcms/live-preview-react':
         specifier: ^3.97.0
         version: 3.97.0(react-dom@19.2.9(react@19.2.9))(react@19.2.9)
@@ -270,6 +267,9 @@ importers:
 
   tests/e2e:
     devDependencies:
+      '@aws-sdk/client-s3':
+        specifier: ^3.1048.0
+        version: 3.1048.0
       '@fxmk/payload-types':
         specifier: workspace:../../libs/payload-types
         version: link:../../libs/payload-types
@@ -291,6 +291,9 @@ importers:
       prettier:
         specifier: ^3.8.3
         version: 3.8.3
+      sharp:
+        specifier: ^0.35.5
+        version: 0.35.5(@types/node@26.6.6)
       typescript:
         specifier: ^6.0.3
         version: 6.0.3
@@ -1003,9 +1006,6 @@ packages:
   '@humanwhocodes/retry@0.4.2':
     resolution: {integrity: sha512-xeO57FpIu4p1Ri3Jq/EXq4ClRm86dVF2z/+kvFnyqVYRavTZmaFaUBbWCOuuTh0o/g7DSsk6kc2vrS4Vl5oPOQ==}
     engines: {node: '>=18.18'}
-
-  '@imagekit/javascript@5.4.0':
-    resolution: {integrity: sha512-Z3RwkCbde2B4jaDOHFBszkctT0YB9JoAnqFvPQ3JP6iPzy0Xfd8J1JpI9dHz6sYsFjAiwI3sb2BgcuLX5XCgfA==}
 
   '@img/colour@1.1.0':
     resolution: {integrity: sha512-Td76q7j57o/tLVdgS746cYARfSyxk8iEfRxewL9h4OMzYhbW4TAcppl0mT4eyqXddh6L/jwoM75mo7ixa/pCeQ==}
@@ -6139,8 +6139,6 @@ snapshots:
   '@humanwhocodes/module-importer@1.0.1': {}
 
   '@humanwhocodes/retry@0.4.2': {}
-
-  '@imagekit/javascript@5.4.0': {}
 
   '@img/colour@1.1.0': {}
 

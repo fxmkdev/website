@@ -1,4 +1,5 @@
-import { beforeEach, expect, test, vi } from "vitest";
+import { base, media, variant } from "../../../tests/media";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import { getMeta, getPosts, tryGetPage } from "~/utils/cms-data.server";
 import { loader } from "./route";
@@ -9,6 +10,10 @@ vi.mock("~/utils/cms-data.server", () => ({
   tryGetPage: vi.fn(),
 }));
 
+const og = variant("opengraph", 800, 420, "image/jpeg");
+afterEach(() => {
+  vi.unstubAllEnvs();
+});
 beforeEach(() => {
   vi.mocked(getMeta).mockResolvedValue({
     siteName: "fxmk.dev",
@@ -29,10 +34,7 @@ beforeEach(() => {
       publishedAt: "2026-05-22T10:00:00.000Z",
       slug: "post-with-image",
       meta: {
-        image: {
-          filename: "post-cover.jpg",
-          mimeType: "image/jpeg",
-        },
+        image: media(og),
       },
     },
     {
@@ -44,8 +46,8 @@ beforeEach(() => {
     },
   ] as Awaited<ReturnType<typeof getPosts>>);
 
-  process.env.CANONICAL_HOSTNAME = "fxmk.dev";
-  process.env.IMAGEKIT_BASE_URL = "https://ik.imagekit.io/fxmk";
+  vi.stubEnv("CANONICAL_HOSTNAME", "fxmk.dev");
+  vi.stubEnv("MEDIA_PUBLIC_BASE_URL", base);
 });
 
 test("adds Media RSS image tags for posts with SEO images", async () => {
@@ -55,13 +57,17 @@ test("adds Media RSS image tags for posts with SEO images", async () => {
   } as Parameters<typeof loader>[0]);
   const content = await response.text();
 
+  expect(content).toContain(
+    `<webfeeds:cover image="${base}/articles-cover.jpg" />`,
+  );
+  expect(content).not.toContain("<webfeeds:icon>");
   expect(getPosts).toHaveBeenCalledWith(1);
   expect(content).toContain('xmlns:media="http://search.yahoo.com/mrss/"');
   expect(content).toContain(
-    '<media:content url="https://ik.imagekit.io/fxmk/post-cover.jpg?tr=w-1200,h-630" medium="image" type="image/jpeg" width="1200" height="630" />',
+    `<media:content url="${base}/${og.key}" medium="image" type="image/jpeg" width="800" height="420" />`,
   );
   expect(content).toContain(
-    '<media:thumbnail url="https://ik.imagekit.io/fxmk/post-cover.jpg?tr=w-1200,h-630" width="1200" height="630" />',
+    `<media:thumbnail url="${base}/${og.key}" width="800" height="420" />`,
   );
   expect(content.match(/<media:content/g)).toHaveLength(1);
   expect(content.match(/<media:thumbnail/g)).toHaveLength(1);

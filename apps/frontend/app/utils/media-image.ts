@@ -1,57 +1,94 @@
-import { mediaImageSizes } from "@fxmk/shared";
+import type { Media } from "@fxmk/payload-types";
+import {
+  mediaObjectKey,
+  publicMediaUrl,
+  readImageManifest,
+} from "@fxmk/payload-types/media";
 
-type ImageMeta = {
-  filename?: string | null;
-  width?: number | null;
-  height?: number | null;
-};
+type Relation = Media | string | null | undefined;
+export type ImagePreset = "natural" | "square" | "column";
 
-type MediaWithSizes = ImageMeta & {
-  sizes?: Partial<Record<string, ImageMeta>> | null;
-};
+export function originalUrl(base: string, media: Relation) {
+  if (typeof media !== "object" || !media?.filename) return;
+  return publicMediaUrl(base, mediaObjectKey(media), media.updatedAt);
+}
 
-export function selectImageFromMedia(
-  media: MediaWithSizes,
-  preferredSize: string,
-) {
-  if (!media.sizes) return media;
-
-  const preferredSizeInfo = mediaImageSizes.find(
-    (s) => s.name === preferredSize,
-  );
-  if (!preferredSizeInfo) {
-    throw new Error(`Invalid preferredSize '${preferredSize}'`);
-  }
-
+function variants(media: Media) {
+  const manifest = readImageManifest(media.imageVariants);
   if (
-    media.width &&
-    preferredSizeInfo.width &&
-    media.width <= preferredSizeInfo.width
-  ) {
-    // original is smaller or same as the preferred size, return original
-    return media;
-  }
+    !manifest ||
+    (media.focalX != null && media.focalX !== manifest.focalX) ||
+    (media.focalY != null && media.focalY !== manifest.focalY)
+  )
+    return [];
+  return manifest.variants;
+}
 
-  // use preferredSize or next available larger size (to avoid returning a too big original if preferredSize was not generated)
-  const preferredSizeIndex = mediaImageSizes.indexOf(preferredSizeInfo);
-  for (
-    let index = preferredSizeIndex;
-    index < mediaImageSizes.length;
-    index++
-  ) {
-    const size = mediaImageSizes[index].name;
+export function imageSources(
+  base: string,
+  media: Media,
+  preset: ImagePreset = "natural",
+  preferredWidth = 1400,
+) {
+  const candidates = variants(media)
+    .filter((v) => v.preset === preset && v.mimeType === "image/webp")
+    .sort((a, b) => a.width - b.width)
+    .filter((v, index, sorted) => v.width !== sorted[index - 1]?.width);
+  const selected =
+    candidates.find((v) => v.width >= preferredWidth) ?? candidates.at(-1);
+  const src = selected
+    ? publicMediaUrl(base, selected.key)
+    : originalUrl(base, media);
+  if (!src) return;
+  const { width, height, focalX, focalY } = selected ?? media;
+  return {
+    src,
+    srcSet:
+      candidates
+        .map((v) => `${publicMediaUrl(base, v.key)} ${v.width}w`)
+        .join(", ") || undefined,
+    width: width ?? undefined,
+    height: height ?? undefined,
+    objectPosition: `${focalX ?? 50}% ${focalY ?? 50}%`,
+  };
+}
 
-    const image = media.sizes[size];
-    if (image && image.filename) return image;
-  }
+export function socialImage(
+  base: string,
+  media: Relation,
+  preset: "opengraph" | "twitter",
+) {
+  if (!media || typeof media !== "object") return;
+  const variant = variants(media).find(
+    (v) => v.preset === preset && v.mimeType === "image/jpeg",
+  );
+  if (!variant && !media.mimeType?.startsWith("image/")) return;
+  const src = variant
+    ? publicMediaUrl(base, variant.key)
+    : originalUrl(base, media);
+  if (!src) return;
+  const { width, height, mimeType } = variant ?? media;
+  return { src, width, height, mimeType, alt: media.alt ?? "" };
+}
 
-  // if no larger size is available, return the next smaller size
-  for (let index = preferredSizeIndex - 1; index >= 0; index--) {
-    const size = mediaImageSizes[index].name;
-
-    const image = media.sizes[size];
-    if (image && image.filename) return image;
-  }
-
-  return media;
+export function iconUrl(
+  base: string,
+  media: Relation,
+  size: 96 | 180 | 192 | 512,
+) {
+  if (!media || typeof media !== "object") return;
+  const icon = variants(media).find(
+    (v) =>
+      v.preset === "icon" &&
+      v.mimeType === "image/png" &&
+      v.width === size &&
+      v.height === size,
+  );
+  if (icon) return publicMediaUrl(base, icon.key);
+  if (
+    media.mimeType === "image/png" &&
+    media.width === size &&
+    media.height === size
+  )
+    return originalUrl(base, media);
 }

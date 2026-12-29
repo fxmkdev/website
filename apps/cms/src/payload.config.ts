@@ -8,7 +8,8 @@ import { buildConfig } from "payload";
 import { fileURLToPath } from "url";
 
 import { Categories } from "./collections/Categories";
-import { Media } from "./collections/Media";
+import { mediaCollection } from "./collections/Media";
+import { createStore, runtimeStorage } from "./media/storage";
 import { Pages } from "./collections/Pages";
 import { Posts } from "./collections/Posts";
 import { Users } from "./collections/Users";
@@ -70,7 +71,15 @@ export default buildConfig({
   db: mongooseAdapter({
     url: process.env.DATABASE_URI || "",
   }),
-  collections: [Pages, Posts, Categories, SocialLinks, Media, Users, ApiKeys],
+  collections: [
+    Pages,
+    Posts,
+    Categories,
+    SocialLinks,
+    mediaCollection(createStore(runtimeStorage())),
+    Users,
+    ApiKeys,
+  ],
   globals: [Header, Footer, Meta],
   plugins,
   secret: process.env.PAYLOAD_SECRET!,

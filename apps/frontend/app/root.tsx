@@ -17,8 +17,7 @@ import { EnvironmentContext } from "./utils/environment";
 import { AnalyticsScript } from "./components/analytics-script";
 import { getEnvironment } from "./utils/environment.server";
 import { Toaster } from "./layout/toaster";
-import { imagekitUrl } from "./utils/imagekit";
-import type { Media } from "@fxmk/payload-types";
+import { iconUrl, originalUrl } from "./utils/media-image";
 import { ThemeInitScript } from "./layout/theme";
 
 export const links: Route.LinksFunction = () => [
@@ -45,6 +44,12 @@ export const meta: Route.MetaFunction = ({ loaderData }) => {
     return [];
   }
 
+  const { mediaPublicBaseUrl: base } = loaderData.environment;
+  const { favicon, faviconIco, faviconSvg } = loaderData.meta;
+  const png = iconUrl(base, favicon, 96);
+  const apple = iconUrl(base, favicon, 180);
+  const ico = originalUrl(base, faviconIco);
+  const svg = originalUrl(base, faviconSvg);
   return [
     ...(loaderData.meta.siteName
       ? [
@@ -59,55 +64,37 @@ export const meta: Route.MetaFunction = ({ loaderData }) => {
       content: loaderData.meta.themeColorDark,
       media: "(prefers-color-scheme: dark)",
     },
-    ...(loaderData.meta.favicon
+    ...(png
       ? [
           {
-            tagName: "link",
+            tagName: "link" as const,
             rel: "icon",
             type: "image/png",
             sizes: "96x96",
-            href: imagekitUrl(
-              loaderData.environment.imagekitBaseUrl,
-              (loaderData.meta.favicon as Media).filename!,
-              [{ format: "png", width: "96", height: "96" }],
-            ),
+            href: png,
           },
+        ]
+      : []),
+    ...(apple
+      ? [
           {
-            tagName: "link",
+            tagName: "link" as const,
             rel: "apple-touch-icon",
             sizes: "180x180",
-            href: imagekitUrl(
-              loaderData.environment.imagekitBaseUrl,
-              (loaderData.meta.favicon as Media).filename!,
-              [{ format: "png", width: "180", height: "180" }],
-            ),
+            href: apple,
           },
         ]
       : []),
-    ...(loaderData.meta.faviconIco
-      ? [
-          {
-            tagName: "link",
-            rel: "shortcut icon",
-            href: imagekitUrl(
-              loaderData.environment.imagekitBaseUrl,
-              (loaderData.meta.faviconIco as Media).filename!,
-              [{ format: "orig" }],
-            ),
-          },
-        ]
+    ...(ico
+      ? [{ tagName: "link" as const, rel: "shortcut icon", href: ico }]
       : []),
-    ...(loaderData.meta.faviconSvg
+    ...(svg
       ? [
           {
-            tagName: "link",
+            tagName: "link" as const,
             rel: "icon",
             type: "image/svg+xml",
-            href: imagekitUrl(
-              loaderData.environment.imagekitBaseUrl,
-              (loaderData.meta.faviconSvg as Media).filename!,
-              [{ format: "orig" }],
-            ),
+            href: svg,
           },
         ]
       : []),
