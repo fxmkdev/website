@@ -1,6 +1,7 @@
 import { MediaError } from "./errors";
 import { fromIni } from "@aws-sdk/credential-provider-ini";
 import { PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
+import { objectAccess, type Tags } from "./access";
 import { readObject } from "./copy";
 import type { WriteVariant } from "./optimize";
 
@@ -112,12 +113,25 @@ export function copySource(
   return { bucket, config: { region, endpoint, credentials } };
 }
 
-export function createStore({
-  bucket,
-  config,
-}: ReturnType<typeof targetStorage>) {
+export function createStore(
+  { bucket, config }: ReturnType<typeof targetStorage>,
+  enabled = process.env.MEDIA_OBJECT_ACLS_ENABLED === "true",
+) {
   const client = new S3Client(config);
+  const access = objectAccess(client, bucket);
   const write: WriteVariant = async (key, data, mimeType, sha256) => {
+    let keep: Tags = new Map();
+    if (enabled) {
+      const current = await access.tags(key).catch((error: unknown) => {
+        if (error instanceof Error && error.name === "NoSuchKey") return;
+        throw error;
+      });
+      if (current) {
+        // Validate even a private object's grants before replacing its ACL.
+        await access.isPublic(key);
+        keep = await access.clearRetirement(key, current);
+      }
+    }
     await client.send(
       new PutObjectCommand({
         Bucket: bucket,
@@ -126,8 +140,19 @@ export function createStore({
         ContentType: mimeType,
         CacheControl: "public, max-age=86400, immutable",
         Metadata: { sha256 },
+        ...(enabled && {
+          ACL: "public-read" as const,
+          Tagging: keep.size
+            ? new URLSearchParams([...keep]).toString()
+            : undefined,
+        }),
       }),
     );
+    if (enabled) {
+      await access.verifyTags(key, keep);
+      if (!(await access.isPublic(key)))
+        throw new MediaError("Derivative is private");
+    }
   };
   return {
     client,

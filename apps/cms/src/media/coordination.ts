@@ -1,4 +1,4 @@
-import { MediaError } from "./errors";
+import { MediaError, UncertainMutation } from "./errors";
 import { randomUUID } from "node:crypto";
 import type { Db } from "mongodb";
 
@@ -10,6 +10,8 @@ export function coordination(db: Db) {
     paused?: string;
     job?: string;
     writers?: string[];
+    revision?: string;
+    cleanupKeys?: string[];
   }>("media-maintenance", {
     writeConcern: { w: "majority" },
     readPreference: "primary",
@@ -31,11 +33,11 @@ export function coordination(db: Db) {
     const result = writer
       ? await collection.updateOne(
           { ...scope, paused: absent, job: absent },
-          { $push: { writers: id } },
+          { $push: { writers: id }, $set: { revision: id } },
         )
       : await collection.updateOne(
           { ...scope, paused: bucket, job: absent, writers: { $size: 0 } },
-          { $set: { job: id } },
+          { $set: { job: id, revision: id } },
         );
     if (!result.matchedCount)
       throw new MediaError(
@@ -79,5 +81,54 @@ export function coordination(db: Db) {
         "Check the target bucket and drain outstanding work before resuming",
       );
   }
-  return { claim, pause, resume };
+  // An idle observation alone misses writers that finish during the scan.
+  const idle = {
+    ...scope,
+    paused: absent,
+    job: absent,
+    writers: { $size: 0 },
+    cleanupKeys: absent,
+  };
+  async function revision() {
+    const row = await collection.findOne(idle);
+    if (
+      !row ||
+      (row.revision !== undefined &&
+        (typeof row.revision !== "string" || !row.revision))
+    )
+      throw new MediaError("Missing or busy media gate");
+    return row.revision;
+  }
+
+  async function cleanupBatch(
+    expected: string | undefined,
+    keys: string[],
+    work: () => Promise<void>,
+  ) {
+    const id = `cleanup:${process.env.FLY_MACHINE_ID}:${process.pid}:${randomUUID()}`;
+    const result = await collection.updateOne(
+      { ...idle, revision: expected ?? absent },
+      { $set: { job: id, revision: id, cleanupKeys: keys } },
+    );
+    if (!result.matchedCount) throw new MediaError("Media changed during scan");
+    // A failed mutation may still complete remotely. Retain its claim and keys.
+    try {
+      await work();
+    } catch (error) {
+      if (error instanceof UncertainMutation) throw error;
+      await releaseBatch(id);
+      throw error;
+    }
+    await releaseBatch(id);
+    return id;
+  }
+
+  async function releaseBatch(job: string) {
+    const result = await collection.updateOne(
+      { ...scope, job },
+      { $unset: { job: "", cleanupKeys: "" } },
+    );
+    if (!result.matchedCount) throw new MediaError("Lost cleanup ownership");
+  }
+  return { claim, pause, resume, revision, cleanupBatch };
 }

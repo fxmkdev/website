@@ -157,6 +157,8 @@ jobs:
         run: pnpm --filter cms install --frozen-lockfile
       - name: Run lint
         run: pnpm --filter cms lint --max-warnings=0
+      - name: Test cleanup orchestration
+        run: node --test .github/scripts/media-cleanup.test.mjs
       - name: Test CMS media
         run: pnpm --filter @fxmk/cms test
 
@@ -271,6 +273,12 @@ jobs:
         env:
           FRONTEND_IMAGE: ${{ needs.frontend-build-push.outputs.image }}
           CMS_IMAGE: ${{ needs.cms-build-push.outputs.image }}
+      - name: Exercise cleanup dry run in isolated CMS image
+        env:
+          CMS_IMAGE: ${{ needs.cms-build-push.outputs.image }}
+        run: |
+          docker run --rm --network none --workdir /app/apps/cms "$CMS_IMAGE" \
+            node --import tsx --test src/media/cleanup-cli.test.ts
       - name: Start services
         run: docker compose up -d && sleep 3
         env:

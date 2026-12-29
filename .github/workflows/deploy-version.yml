@@ -139,6 +139,10 @@ jobs:
           version
 
   cms-deploy:
+    concurrency:
+      group: fly-cms-${{ inputs.environment == 'preview' && inputs.sha || inputs.environment }}
+      queue: max
+      cancel-in-progress: false
     needs: check-media-cutover
     name: "CMS: Deploy"
     runs-on: ubuntu-latest
@@ -196,6 +200,8 @@ jobs:
           FLY_MEMORY: ${{ vars.FLY_MEMORY }}
           FLY_CPU_KIND: ${{ vars.FLY_CPU_KIND }}
           FLY_CPUS: ${{ vars.FLY_CPUS }}
+          DEPLOYMENT_ENVIRONMENT: ${{ inputs.environment }}
+          MEDIA_OBJECT_ACLS_ENABLED: ${{ inputs.environment != 'preview' && vars.MEDIA_OBJECT_ACLS_ENABLED == 'true' && 'true' || 'false' }}
           MEDIA_STORAGE_ENDPOINT: ${{ vars.MEDIA_STORAGE_ENDPOINT }}
           MEDIA_STORAGE_REGION: ${{ vars.MEDIA_STORAGE_REGION }}
           MEDIA_STORAGE_BUCKET: ${{ vars.MEDIA_STORAGE_BUCKET }}

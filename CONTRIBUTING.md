@@ -132,7 +132,7 @@ Preview deployments explicitly allocate shared IPv4 and public IPv6 addresses.
 Deployments must pass public HTTPS checks for the frontend `/version` and CMS
 `/api/users/me` endpoints within five minutes. A successful Fly deployment alone
 does not establish public reachability. Keep the Fly CLI version aligned across
-the build, deploy, and preview-cleanup workflows.
+the build, deploy, preview-cleanup and media-cleanup workflows.
 
 ## Documentation Expectations
 
