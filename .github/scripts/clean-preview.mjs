@@ -73,8 +73,9 @@ export function cleanPreview(env, spawn, now, log = console) {
     ["apps", "list", "--json", "--org", org],
     log,
   );
-  // flyctl 0.5.11 can exit successfully with all CurrentRelease fields null.
-  if (stderr.includes("Could not fetch latest deploy times")) {
+  // flyctl 0.5.11 can warn on stdout before the JSON and still exit successfully.
+  const warning = "Could not fetch latest deploy times";
+  if (stdout.includes(warning) || stderr.includes(warning)) {
     throw new Error("Fly release lookup failed");
   }
   const ids = candidates(JSON.parse(stdout), prefixes, now);

@@ -97,12 +97,23 @@ test("a late invalid record blocks every deletion", () => {
   }
 });
 
+test("report release lookup warnings on either stream before parsing JSON", () => {
+  const warning = "Warning: Could not fetch latest deploy times: timeout\n";
+  for (const list of [
+    { stdout: warning + JSON.stringify([pending]), stderr: "" },
+    { stderr: warning },
+  ]) {
+    const { run, attempts } = fixture([pending], { list });
+    assert.throws(run, { message: "Fly release lookup failed" });
+    assert.deepEqual(attempts, []);
+  }
+});
+
 test("failed or incomplete listings never reach destroy", () => {
   for (const list of [
     { status: 1 },
     { status: null, signal: "SIGTERM" },
     { error: new Error("spawn failed") },
-    { stderr: "Warning: Could not fetch latest deploy times: timeout" },
     { stdout: "[" },
     { stdout: "{}" },
   ]) {
