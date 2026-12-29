@@ -391,3 +391,42 @@ test("shared preview refuses incomplete discovery, incompatible suspended writer
   ])
     assert.equal(await check(overrides), false);
 });
+
+test("production requires readiness, dedicated writers and retire-only apply", () => {
+  const production = {
+    ...env,
+    TARGET: "production",
+    MEDIA_CLEANUP_PRODUCTION: "retire",
+    PRODUCTION_TIGRIS_READY: "true",
+    MODE: "apply",
+    POLICY: "retire",
+  };
+  const writer = {
+    ...cms,
+    config: { ...cms.config, env: targets.production.env },
+  };
+  assert.deepEqual(select(production), [
+    { target: "production", mode: "apply", policy: "retire" },
+  ]);
+  const manual = { ...production, GITHUB_EVENT_NAME: "workflow_dispatch" };
+  assert.equal(select({ ...manual, MODE: "dry-run" })[0].mode, "dry-run");
+  assert.throws(() =>
+    select({ ...manual, MEDIA_CLEANUP_PRODUCTION: "dry-run" }),
+  );
+  for (const policy of ["delete", "both"]) {
+    for (const event of [manual, production])
+      assert.throws(() =>
+        select({ ...event, MEDIA_CLEANUP_PRODUCTION: policy }),
+      );
+    assert.throws(() => worker({ ...production, POLICY: policy }, [writer]));
+  }
+  const blocked = { ...production, PRODUCTION_TIGRIS_READY: "false" };
+  assert.throws(() => select(blocked));
+  assert.throws(() => worker(blocked, [writer]));
+  assert.throws(() => worker(production, [cms]));
+  assert.throws(() => worker(production, [writer, cms]));
+  const config = worker(production, [writer]);
+  assert.equal(config.env.MEDIA_STORAGE_BUCKET, "fxmk-media-production");
+  assert.equal(config.env.MEDIA_CLEANUP_POLICY, "retire");
+  assert.deepEqual(config.services, []);
+});

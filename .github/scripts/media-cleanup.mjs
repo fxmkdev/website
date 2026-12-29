@@ -13,7 +13,8 @@ function validate(env, target, mode, policy) {
   assert(environments.includes(target) && Object.hasOwn(targets, target));
   assert(target !== "production" || env.PRODUCTION_TIGRIS_READY === "true");
   assert(["dry-run", "retire", "delete", "both"].includes(policy));
-  if (target === "preview") assert(["dry-run", "retire"].includes(policy));
+  if (target === "preview" || target === "production")
+    assert(["dry-run", "retire"].includes(policy));
   assert(mode === "dry-run" || (mode === "apply" && policy !== "dry-run"));
 }
 
