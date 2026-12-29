@@ -4,21 +4,24 @@ import { appendFile } from "node:fs/promises";
 import { setTimeout as wait } from "node:timers/promises";
 import targets from "../../apps/cms/src/media/cleanup-targets.json" with { type: "json" };
 
-const dedicated = ["staging", "production"];
+import { discovery, verifyPreview } from "./preview-writers.mjs";
+
+const environments = ["staging", "preview", "production"];
 function validate(env, target, mode, policy) {
   assert(env.GITHUB_REF === "refs/heads/main");
   assert(["schedule", "workflow_dispatch"].includes(env.GITHUB_EVENT_NAME));
-  assert(dedicated.includes(target) && Object.hasOwn(targets, target));
+  assert(environments.includes(target) && Object.hasOwn(targets, target));
   assert(target !== "production" || env.PRODUCTION_TIGRIS_READY === "true");
   assert(["dry-run", "retire", "delete", "both"].includes(policy));
+  if (target === "preview") assert(["dry-run", "retire"].includes(policy));
   assert(mode === "dry-run" || (mode === "apply" && policy !== "dry-run"));
 }
 
 export function select(env) {
   const include = [];
   const manual = env.GITHUB_EVENT_NAME === "workflow_dispatch";
-  if (manual) assert(dedicated.includes(env.TARGET));
-  for (const target of dedicated) {
+  if (manual) assert(environments.includes(env.TARGET));
+  for (const target of environments) {
     if (manual && env.TARGET !== target) continue;
     const policy = env["MEDIA_CLEANUP_" + target.toUpperCase()] || "off";
     if (!manual && policy === "off") continue;
@@ -39,14 +42,7 @@ function image(machine) {
   return "registry.fly.io/" + ref.repository + "@" + ref.digest;
 }
 
-export function worker(env, machines) {
-  const { TARGET, MODE, POLICY } = env;
-  validate(env, TARGET, MODE, POLICY);
-  const target = targets[TARGET];
-  // Failed-job reruns can reuse the previous select job's policy.
-  assert(MODE !== "apply" || env.GITHUB_RUN_ATTEMPT === "1");
-  assert(env.MEDIA_CLEANUP_DATABASE === target.database);
-  assert(/^[0-9a-f]{64}$/.test(env.MEDIA_CLEANUP_DATABASE_HOST_SHA256));
+function validateWriters(target, machines) {
   const deployed = machines.filter(
     (m) =>
       !(
@@ -68,6 +64,22 @@ export function worker(env, machines) {
       assert(m.config.env[key] === value);
     assert(m.config.env.MEDIA_WRITES_PAUSED !== "true");
   }
+  return first;
+}
+
+export function worker(env, machines) {
+  const { TARGET, MODE, POLICY } = env;
+  validate(env, TARGET, MODE, POLICY);
+  const target = targets[TARGET];
+  // Failed-job reruns can reuse the previous select job's policy.
+  assert(MODE !== "apply" || env.GITHUB_RUN_ATTEMPT === "1");
+  assert(env.MEDIA_CLEANUP_DATABASE === target.database);
+  assert(/^[0-9a-f]{64}$/.test(env.MEDIA_CLEANUP_DATABASE_HOST_SHA256));
+  const first = validateWriters(
+    TARGET === "preview" ? targets.staging : target,
+    machines,
+  );
+  const digest = image(first);
   return {
     image: digest,
     guest: first.config.guest,
@@ -143,11 +155,16 @@ async function logs(app, id) {
   throw new Error("Missing report");
 }
 
-async function request(path, method = "GET", body) {
+async function request(
+  path,
+  method = "GET",
+  body,
+  token = process.env.FLY_API_TOKEN,
+) {
   const response = await fetch("https://api.machines.dev/v1/apps/" + path, {
     method,
     headers: {
-      Authorization: "Bearer " + process.env.FLY_API_TOKEN,
+      Authorization: "Bearer " + token,
       "Content-Type": "application/json",
     },
     body: JSON.stringify(body),
@@ -242,6 +259,7 @@ export async function execute(
   api = request,
   readLogs = logs,
   delay = wait,
+  reader,
 ) {
   validate(env, env.TARGET, env.MODE, env.POLICY);
   const { app, region } = targets[env.TARGET];
@@ -259,7 +277,15 @@ export async function execute(
   const destroy = () => destroyWorker(api, path, name, delay);
   if (command === "destroy") return destroy();
   assert(command === "run");
-  const config = worker(env, await api(path));
+  let machines = await api(path);
+  if (env.TARGET === "preview") {
+    assert(machines.length === 0);
+    machines = await verifyPreview(
+      reader ?? discovery(env, api),
+      validateWriters,
+    );
+  }
+  const config = worker(env, machines);
   config.metadata = { cleanup_run: name };
   try {
     const expected = { name, region, config, skip_launch: true };
@@ -275,6 +301,7 @@ export async function execute(
         metrics.failed === 0 &&
         metrics.records > 0,
     );
+    if (env.POLICY === "retire") assert(metrics.deleted === 0);
     if (env.MODE === "dry-run")
       assert(metrics.retired === 0 && metrics.deleted === 0);
   } finally {

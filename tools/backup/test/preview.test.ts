@@ -112,3 +112,26 @@ test("malformed destination inventories refuse restore before destructive operat
     ),
   );
 });
+
+test("shared preview restore cannot bypass coordination by renaming the environment", async (t) => {
+  const f = await fixture();
+  t.after(f.cleanup);
+  const path = join(f.config, ".env.test");
+  const config = await readFile(path, "utf8");
+  for (const next of [
+    config.replace("/source", "/website-cms-tigris-preview"),
+    config.replace("test-media", "fxmk-media-preview"),
+  ]) {
+    await writeFile(path, next);
+    const result = await f.run([
+      "restore",
+      "--input",
+      join(f.root, "snapshot"),
+      "--confirm",
+      "test",
+    ]);
+    assert.notEqual(result.code, 0);
+    assert.match(result.output, /Restore shared preview into isolation/);
+    assert.deepEqual(await f.commands(), []);
+  }
+});

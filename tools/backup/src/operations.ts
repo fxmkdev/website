@@ -338,6 +338,15 @@ export async function restore(
   signal: AbortSignal,
   options: { dryRun?: boolean; confirm?: string },
 ) {
+  // A restore can drop the coordination gate and republish private derivatives.
+  if (
+    !options.dryRun &&
+    (env.database === "website-cms-tigris-preview" ||
+      env.bucket === "fxmk-media-preview")
+  )
+    throw new Error(
+      "Restore shared preview into isolation. See docs/media-storage.md.",
+    );
   const root = resolve(input);
   const manifest = await validateSnapshot(root);
   printRestoreTarget(env, manifest);

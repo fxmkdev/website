@@ -23,6 +23,9 @@ jobs:
   check-media-cutover:
     runs-on: ubuntu-latest
     steps:
+      - name: Require discoverable shared preview writers
+        if: inputs.environment == 'preview' && vars.FLY_PREVIEW_CMS_APP_PREFIX != 'fxmk-preview-cms'
+        run: exit 1
       - name: Require verified migration before either production deployment
         if: inputs.environment == 'production' && vars.PRODUCTION_TIGRIS_READY != 'true'
         run: |
@@ -30,6 +33,10 @@ jobs:
           exit 1
 
   frontend-deploy:
+    concurrency:
+      group: ${{ inputs.environment == 'preview' && 'fly-cms-preview' || format('frontend-{0}', github.run_id) }}
+      queue: max
+      cancel-in-progress: false
     needs: check-media-cutover
     name: "Frontend: Deploy"
     runs-on: ubuntu-latest
@@ -140,7 +147,7 @@ jobs:
 
   cms-deploy:
     concurrency:
-      group: fly-cms-${{ inputs.environment == 'preview' && inputs.sha || inputs.environment }}
+      group: fly-cms-${{ inputs.environment }}
       queue: max
       cancel-in-progress: false
     needs: check-media-cutover
@@ -158,6 +165,16 @@ jobs:
         uses: superfly/flyctl-actions/setup-flyctl@1.6
         with:
           version: ${{ env.FLYCTL_VERSION }}
+      - name: Check shared preview storage before changing any app
+        if: inputs.environment == 'preview'
+        env:
+          MEDIA_OBJECT_ACLS_ENABLED: ${{ vars.MEDIA_OBJECT_ACLS_ENABLED }}
+          MEDIA_STORAGE_BUCKET: ${{ vars.MEDIA_STORAGE_BUCKET }}
+          MEDIA_STORAGE_ENDPOINT: ${{ vars.MEDIA_STORAGE_ENDPOINT }}
+          MEDIA_PUBLIC_BASE_URL: ${{ vars.MEDIA_PUBLIC_BASE_URL }}
+          MEDIA_STORAGE_REGION: ${{ vars.MEDIA_STORAGE_REGION }}
+        run: |
+          jq -e '.preview.env | to_entries | all(.key == "DEPLOYMENT_ENVIRONMENT" or .key == "MEDIA_COORDINATION_VERSION" or .value == $ENV[.key])' apps/cms/src/media/cleanup-targets.json
       - name: Create app
         if: inputs.environment == 'preview'
         id: create-app
@@ -201,7 +218,7 @@ jobs:
           FLY_CPU_KIND: ${{ vars.FLY_CPU_KIND }}
           FLY_CPUS: ${{ vars.FLY_CPUS }}
           DEPLOYMENT_ENVIRONMENT: ${{ inputs.environment }}
-          MEDIA_OBJECT_ACLS_ENABLED: ${{ inputs.environment != 'preview' && vars.MEDIA_OBJECT_ACLS_ENABLED == 'true' && 'true' || 'false' }}
+          MEDIA_OBJECT_ACLS_ENABLED: ${{ vars.MEDIA_OBJECT_ACLS_ENABLED == 'true' && 'true' || 'false' }}
           MEDIA_STORAGE_ENDPOINT: ${{ vars.MEDIA_STORAGE_ENDPOINT }}
           MEDIA_STORAGE_REGION: ${{ vars.MEDIA_STORAGE_REGION }}
           MEDIA_STORAGE_BUCKET: ${{ vars.MEDIA_STORAGE_BUCKET }}

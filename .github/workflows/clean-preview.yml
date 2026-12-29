@@ -11,6 +11,11 @@ env:
 jobs:
   clean-preview:
     name: Clean Preview
+    if: vars.PREVIEW_CLEANUP_PAUSED != 'true'
+    concurrency:
+      group: fly-cms-preview
+      queue: max
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
