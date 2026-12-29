@@ -366,10 +366,36 @@ jobs:
       environment: staging
     secrets: inherit
 
+  preview-check:
+    name: Check preview cleanup
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    outputs:
+      deploy: ${{ steps.changes.outputs.deploy }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # Include the PR merge commit's base parent for the complete diff.
+          fetch-depth: 2
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+      - name: Test preview cleanup and deployment selection offline
+        run: node --test .github/scripts/clean-preview.test.mjs
+      - name: Check whether to deploy previews
+        id: changes
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          node .github/scripts/preview-deployment.mjs "$BASE_SHA" >> "$GITHUB_OUTPUT"
+
   deploy-preview:
     name: Deploy Preview
-    if: github.event_name == 'pull_request'
+    # Deployment itself can destroy apps. Its dependent cleanup must skip too.
+    if: needs.preview-check.outputs.deploy == 'true'
     needs:
+      - preview-check
       - version
       - frontend-build-push
       - cms-build-push
