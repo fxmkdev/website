@@ -72,6 +72,7 @@ export async function fixture() {
     docs: [doc],
     objects,
     visible: true,
+    modified: new Date(0),
     tags: [keep] as Tag[],
     calls: [] as Command[],
     mutations: [] as string[],
@@ -127,6 +128,7 @@ export async function fixture() {
       return {
         Body: { transformToByteArray: async () => bytes },
         ETag: etag,
+        LastModified: state.modified,
         Metadata: { sha256: checksum(bytes) },
       };
     if (name === "GetObjectAclCommand")

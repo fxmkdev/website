@@ -56,15 +56,21 @@ async function inspect(
     checksum(object.bytes) !== hash
   )
     throw new MediaError("Derivative identity mismatch");
+  // A replacement can have the same ETag. Never inherit a clock older
+  // than the object, even if a restore also copied both retirement tags.
+  const modified = object.LastModified?.getTime();
+  if (modified === undefined || !Number.isFinite(modified))
+    throw new MediaError("Missing object modification time");
   const start = retirementTime(tags);
   const now = Date.now();
-  const valid = !visible && start !== undefined && start <= now;
+  const valid =
+    !visible && start !== undefined && modified <= start && start <= now;
   const action = !valid
     ? "retire"
     : now - start >= retention
       ? "delete"
       : "retain";
-  return { key, etag, tags, visible, action } as const;
+  return { key, etag, modified, tags, visible, action } as const;
 }
 
 async function plan(store: Store, refs: Refs, report: Report) {

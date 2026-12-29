@@ -130,6 +130,7 @@ function fly({
   neverReady = false,
   stuck = false,
   wrongImage = false,
+  wrongCommand = false,
 } = {}) {
   const machines = [cms];
   let started = false,
@@ -154,11 +155,12 @@ function fly({
         "dry-run",
       ]);
       machines.push({
-        ...body,
+        ...structuredClone(body),
         id: "worker",
         state: "created",
         image_ref: wrongImage ? null : cms.image_ref,
       });
+      if (wrongCommand) machines[1].config.init.cmd[2] = "apply";
       return machines[1];
     }
     if (path === base + "/worker") {
@@ -198,6 +200,7 @@ test("launch isolated worker, require exit and verify scoped teardown even on fa
     { signal: 15 },
     { neverReady: true },
     { wrongImage: true },
+    { wrongCommand: true },
     { stuck: true },
   ]) {
     const { api, machines, started } = fly(options);
@@ -213,7 +216,12 @@ test("launch isolated worker, require exit and verify scoped teardown even on fa
     else await run;
     assert.equal(
       started(),
-      !(options.org || options.wrongImage || options.neverReady),
+      !(
+        options.org ||
+        options.wrongImage ||
+        options.wrongCommand ||
+        options.neverReady
+      ),
     );
     if (!options.stuck) assert.deepEqual(machines, [cms]);
   }

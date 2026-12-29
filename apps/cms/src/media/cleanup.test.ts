@@ -140,6 +140,7 @@ test("reference, tag, identity or ACL drift under lock prevents a planned deleti
     "references",
     "tags",
     "identity",
+    "replacement",
     "acl",
     "precondition",
     "timeout",
@@ -155,6 +156,7 @@ test("reference, tag, identity or ACL drift under lock prevents a planned deleti
             doc.sizes.small.filename = unused;
           return result;
         }
+        if (scenario === "replacement") state.modified = new Date();
         if (scenario === "tags") state.tags = [keep];
         if (scenario === "acl") state.visible = true;
         if (

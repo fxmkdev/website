@@ -156,6 +156,9 @@ async function startWorker(api, url, expected, delay) {
         m.config.metadata?.cleanup_run === expected.name &&
         m.config.restart?.policy === "no",
     );
+    assert.deepEqual(m.config.init?.cmd, expected.config.init.cmd);
+    for (const [key, value] of Object.entries(expected.config.env))
+      assert.equal(m.config.env?.[key], value);
     assert(["created", "stopped", "stopping"].includes(m.state));
     if (m.state === "stopped") {
       const prior = new Set(
@@ -243,6 +246,7 @@ export async function execute(
   try {
     const expected = { name, region, config, skip_launch: true };
     const created = await api(path, "POST", expected);
+    assert(created.id && created.name === name);
     const url = path + "/" + created.id;
     const prior = await startWorker(api, url, expected, delay);
     const success = await completed(() => api(url), prior, delay);

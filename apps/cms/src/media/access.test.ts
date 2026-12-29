@@ -47,6 +47,7 @@ test("reuse clears both clocks, preserves unrelated tags and verifies public del
   for (const scenario of [
     "ok",
     "missing",
+    "unknown",
     "private",
     "stale",
     "denied",
@@ -83,7 +84,12 @@ test("reuse clears both clocks, preserves unrelated tags and verifies public del
           case "GetObjectAclCommand":
             return {
               Owner: { ID: "owner" },
-              Grants: scenario === "private" ? [owner] : [owner, admin, reader],
+              Grants:
+                scenario === "unknown"
+                  ? [admin]
+                  : scenario === "private"
+                    ? [owner]
+                    : [owner, admin, reader],
             };
           default:
             assert.fail("unexpected request");
@@ -96,14 +102,20 @@ test("reuse clears both clocks, preserves unrelated tags and verifies public del
       "image/webp",
       "hash",
     );
-    if (["private", "denied", "stale"].includes(scenario))
+    if (["private", "denied", "stale", "unknown"].includes(scenario))
       await assert.rejects(write);
     else await write;
     if (scenario === "off") assert.deepEqual(calls, ["PutObjectCommand"]);
+    if (scenario === "unknown")
+      assert.deepEqual(calls, [
+        "GetObjectTaggingCommand",
+        "GetObjectAclCommand",
+      ]);
     if (scenario === "denied") assert.equal(calls.length, 1);
     if (scenario === "ok")
       assert.deepEqual(calls, [
         "GetObjectTaggingCommand",
+        "GetObjectAclCommand",
         "PutObjectTaggingCommand",
         "GetObjectTaggingCommand",
         "PutObjectCommand",

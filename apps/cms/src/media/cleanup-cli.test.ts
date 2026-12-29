@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import test from "node:test";
+import { resolve } from "node:path";
 import targets from "./cleanup-targets.json";
 
 function run(
@@ -8,17 +9,16 @@ function run(
   mode = "dry-run",
 ) {
   return spawnSync(
-    process.execPath,
+    resolve("node_modules/.bin/tsx"),
     [
       "--import",
-      "tsx",
-      "--import",
-      "./src/media/cleanup-preload.ts",
-      "src/media/cleanup-cli.ts",
+      resolve("src/media/cleanup-preload.ts"),
+      resolve("src/media/cleanup-cli.ts"),
       mode,
     ],
     {
       encoding: "utf8",
+      cwd: resolve("../.."),
       env: {
         NODE_ENV: "production",
         PATH: process.env.PATH,
@@ -49,6 +49,7 @@ test("worker refuses target mismatch and unauthorized apply", () => {
   for (const patch of [
     { FLY_APP_NAME: "other" },
     { MEDIA_CLEANUP_DATABASE: "other" },
+    { DATABASE_URI: "mongodb://localhost/other" },
     { MEDIA_STORAGE_BUCKET: "other" },
     { MEDIA_PUBLIC_BASE_URL: "https://wrong.example" },
     {},

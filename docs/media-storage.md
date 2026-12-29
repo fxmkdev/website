@@ -295,7 +295,8 @@ before retrying. No override is provided.
 Each mutation holds an exclusive MongoDB claim and rechecks references,
 object identity, ACL and tags. Retirement verifies private access before
 writing identical UTC `retired-at` and `media-private-since` timestamps.
-Missing, mismatched or invalid clocks cannot authorize deletion. A fresh
+Missing, mismatched or invalid clocks cannot authorize deletion. A clock
+older than the current object also fails the check. A fresh
 retirement restarts the clock. Deletion requires a private ACL and uses
 `If-Match` with the verified ETag. Reusing a key clears both clocks, preserves
 other tags and verifies public delivery before committing the manifest.

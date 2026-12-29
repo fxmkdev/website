@@ -122,11 +122,14 @@ export function createStore(
   const write: WriteVariant = async (key, data, mimeType, sha256) => {
     let keep: Tags = new Map();
     if (enabled) {
-      try {
-        keep = await access.clearRetirement(key, await access.tags(key));
-      } catch (error) {
-        if (!(error instanceof Error && error.name === "NoSuchKey"))
-          throw error;
+      const current = await access.tags(key).catch((error: unknown) => {
+        if (error instanceof Error && error.name === "NoSuchKey") return;
+        throw error;
+      });
+      if (current) {
+        // Validate even a private object's grants before replacing its ACL.
+        await access.isPublic(key);
+        keep = await access.clearRetirement(key, current);
       }
     }
     await client.send(

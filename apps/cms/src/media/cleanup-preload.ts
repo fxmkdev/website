@@ -4,4 +4,9 @@ import { S3Client } from "@aws-sdk/client-s3";
 import { fixture } from "./cleanup-fixture";
 const { db, send } = await fixture();
 Object.assign(S3Client.prototype, { send });
-Object.assign(MongoClient.prototype, { db: () => db, close: async () => {} });
+const nativeDb = MongoClient.prototype.db;
+Object.assign(MongoClient.prototype, {
+  db(this: MongoClient) {
+    return { ...db, databaseName: nativeDb.call(this).databaseName };
+  },
+});

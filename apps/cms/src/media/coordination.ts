@@ -91,7 +91,11 @@ export function coordination(db: Db) {
   };
   async function revision() {
     const row = await collection.findOne(idle);
-    if (!row || (row.revision !== undefined && !row.revision))
+    if (
+      !row ||
+      (row.revision !== undefined &&
+        (typeof row.revision !== "string" || !row.revision))
+    )
       throw new MediaError("Missing or busy media gate");
     return row.revision;
   }
