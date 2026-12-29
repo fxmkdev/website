@@ -281,18 +281,44 @@ digest with the app's secrets. It must exit successfully, produce validated
 aggregate counts and be removed. Dry runs make no storage or database writes.
 The Build workflow also runs an offline dry run with fixtures in the CMS image.
 
-Production is **blocked** until its dedicated settings are independently
-verified and added to the allowlist in a reviewed change. Keep
-`PRODUCTION_TIGRIS_READY` and the existing deployment restrictions in place.
-A future target needs a main-only `production-media-cleanup` environment,
-its own database and organization checks, and its own worker deploy grant
-paired with **read-only** access to the staging CMS registry. Test a
-service-free no-op on the exact digest and rotate both grants together.
-Never give another worker the staging deploy token.
-
-E2E remains excluded. Shared preview only permits `dry-run` and `retire`.
-Both the workflow and the CMS reject deletion policies for preview. A retirement
+E2E remains excluded. Production and shared preview only permit `dry-run` and
+`retire` when enabled. The workflow and CMS reject deletion policies for both. A retirement
 policy leaves even objects older than 14 days in place.
+
+### Production rollout
+
+1. Leave `MEDIA_CLEANUP_PRODUCTION` off and drain production workers before
+   configuration changes. Verify the allowlist against the deployed app,
+   database, storage and every writer. Confirm exclusive bucket ownership.
+   Preserve `PRODUCTION_TIGRIS_READY` and the tag-only deployment rules.
+2. Restrict `production-media-cleanup` to `main`. Set `FLY_ORG`,
+   `MEDIA_CLEANUP_DATABASE` and the secret SRV pin as for staging, using
+   the production writer. For `MEDIA_CLEANUP_FLY_TOKEN`, pair a production
+   app deploy grant with a separate read-only staging CMS registry grant
+   as described below for preview. Never reuse the staging deploy token.
+   Test a service-free no-op on the exact digest, verify removal and rotate
+   both grants together. Keep MongoDB and storage credentials on Fly.
+3. Verify scoped storage access and Tigris object ACL support. Set
+   `MEDIA_OBJECT_ACLS_ENABLED=true` in `production-cms` and on backfill
+   workers. Deploy both apps from the reviewed release containing the same
+   target as main. Verify public endpoints and all writers, including stopped
+   and suspended Machines, on the approved CMS digest.
+4. Pause writes for a fresh [consistent backup](../tools/backup/README.md).
+   Verify hashes against current references as in the cutover above. If no
+   new upload exists, check the first one in the next consistent backup
+   after it occurs. Resume writes and confirm an idle, unpaused gate.
+5. Set `MEDIA_CLEANUP_PRODUCTION=dry-run` and dispatch a production dry run
+   on main. Compare a fresh media verification, all distinct manifest keys
+   and the complete bucket inventory with the report. Investigate any
+   discrepancy. Confirm zero mutations and worker removal.
+6. Well before 06:37 UTC, check pending runs and set the policy to `retire`.
+   This also enables the schedule. Dispatch a fresh manual production apply
+   and monitor it. It rescans all eligible objects. Require zero deletions,
+   verified public reads of every reference, worker removal and a reconciled
+   follow-up dry run. If checks stall or fail, [stop](#stop-and-recover).
+   An empty apply can leave the schedule enabled. Monitor the first actual
+   retirement for private access, anonymous denial and matching timestamps.
+   Check public delivery and removal of both tags on reuse.
 
 ### Shared preview rollout
 

@@ -124,3 +124,29 @@ test("shared preview accepts only the isolated app and refuses deletion policies
     assert.equal(run({ ...preview, ...patch }, "apply").status, 1);
   }
 });
+
+test("production permits dry runs and retirement but never deletion", () => {
+  const target = targets.production;
+  const production = {
+    ...target.env,
+    FLY_APP_NAME: target.app,
+    MEDIA_CLEANUP_DATABASE: target.database,
+  };
+  assert.equal(run(production).status, 0);
+  const retire = { ...production, MEDIA_CLEANUP_POLICY: "retire" };
+  const result = run(retire, "apply");
+  assert.equal(result.status, 0, result.stderr + result.stdout);
+  assert.match(result.stdout, /"retired":1/);
+  assert.match(result.stdout, /"deleted":0/);
+  for (const patch of [
+    { MEDIA_CLEANUP_POLICY: "delete" },
+    { MEDIA_CLEANUP_POLICY: "both" },
+    { MEDIA_OBJECT_ACLS_ENABLED: "false" },
+    { FLY_APP_NAME: targets.staging.app },
+    { MEDIA_STORAGE_BUCKET: targets.staging.env.MEDIA_STORAGE_BUCKET },
+  ]) {
+    const rejected = run({ ...retire, ...patch }, "apply");
+    assert.equal(rejected.status, 1);
+    assert.match(rejected.stdout, /"stage":"target"/);
+  }
+});

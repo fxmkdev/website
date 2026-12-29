@@ -25,7 +25,7 @@ async function run() {
     env.MEDIA_CLEANUP_DATABASE !== target.database ||
     (mode !== "dry-run" && mode !== "apply") ||
     extra.length ||
-    (target === targets.preview &&
+    ((target === targets.preview || target === targets.production) &&
       policy !== "dry-run" &&
       policy !== "retire") ||
     (policy !== "retire" &&
