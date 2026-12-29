@@ -41,6 +41,15 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v7
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+      - name: Validate frontend media origin
+        env:
+          MEDIA_PUBLIC_BASE_URL: ${{ vars.MEDIA_PUBLIC_BASE_URL }}
+        run: node .github/scripts/check-media-origin.mjs
       - name: Set up flyctl
         uses: superfly/flyctl-actions/setup-flyctl@1.6
         with:

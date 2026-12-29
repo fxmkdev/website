@@ -16,13 +16,14 @@ Object ACLs are unnecessary.
 - Set `MEDIA_PUBLIC_BASE_URL` in both GitHub environments for the pair
   (`<environment>-frontend` and `<environment>-cms`). Use the same public
   HTTPS origin without a path or credentials. The frontend needs no keys.
+  Its deployment validates this origin before running Fly commands and
+  checks public reachability at `/version` after deployment.
 - In the CMS environment also set `MEDIA_STORAGE_ENDPOINT`
   (`https://t3.storage.dev` or `https://fly.storage.tigris.dev`),
   `MEDIA_STORAGE_REGION=auto` and `MEDIA_STORAGE_BUCKET`. Scope
   `MEDIA_STORAGE_ACCESS_KEY_ID` and `MEDIA_STORAGE_SECRET_ACCESS_KEY`
-  Fly secrets to this CMS and its bucket. Remove any legacy
-  `MEDIA_STORAGE_PROVIDER=aws` override at cutover. Do not change the staging
-  database connection.
+  Fly secrets to this CMS and its bucket. Follow the staged switch below
+  for existing AWS deployments. Keep the staging database connection unchanged.
 - For new preview CMS apps set repository secrets
   `PREVIEW_MEDIA_STORAGE_ACCESS_KEY_ID`, `PREVIEW_MEDIA_STORAGE_SECRET_ACCESS_KEY`
   and `PREVIEW_TIGRIS_DATABASE_URI`. Use a migrated **separate database copy**.
@@ -67,11 +68,32 @@ SOURCE_STORAGE_ENDPOINT=https://s3.eu-west-3.amazonaws.com \
 AWS_PROFILE=website pnpm --filter @fxmk/cms media verify-copy dry-run
 ```
 
+## Stage the image and settings together
+
+Keep the previous CMS machines on their existing AWS settings, including
+`MEDIA_S3_*` and any `MEDIA_STORAGE_PROVIDER=aws` override, until the image
+switch. Without that override, the previous CMS selects Tigris as soon as
+**any** target setting becomes active. Activating even the two new keys alone
+can break startup on the next restart. A complete target configuration can
+redirect writes before migration finishes.
+
+Run maintenance separately. Once the migration is verified and writes are
+still paused, stage the new Fly secrets `MEDIA_STORAGE_ACCESS_KEY_ID` and
+`MEDIA_STORAGE_SECRET_ACCESS_KEY` and the removal of any AWS provider
+override for the **same deployment** as the new CMS image and target settings.
+Use `--stage` for Fly secret changes. Remove a config-based override in the
+new deployment configuration. The new image rejects an AWS override. Prevent
+intervening deployments or secret activations that could apply these changes
+to the previous image. Retain its AWS settings securely for rollback.
+
 ## Rollout
 
-1. Start in staging. Take a consistent backup and verify the intended database,
-   bucket, public origin and source. Upgrade every writer sharing this database
-   to the previous migration-compatible CMS in AWS mode, or stop those writers.
+1. Start in staging. Pause application writes for a consistent
+   [database and AWS media backup](../tools/backup/README.md). Preserve the
+   snapshot, the original backup environment file and its AWS profile for
+   rollback. Verify the intended database, bucket, public origin and source.
+   Upgrade every writer sharing this database to the previous
+   migration-compatible CMS in AWS mode, or stop those writers.
    Isolate suspended previews as described above. Stop uncoordinated imports,
    restores and direct storage writes. No other database may write to the
    target bucket. Keep the old objects, application images and configuration
@@ -136,26 +158,50 @@ media verify dry-run
    objects, run `MEDIA_REGENERATE_ALL=true media backfill apply` then verify.
    Verification checks recipe completeness, focal points, original and
    derivative hashes, and the presence of every referenced legacy size.
-7. Leave writes paused through deployment of both apps. For a future
-   production rollout, first verify staging, the production backup, migration
-   reports, public reads, matching GitHub environment settings, Fly secrets
-   and rollback images. Only then may the production operator set the repository
+7. Leave writes paused through deployment of both apps. Follow
+   [the staged switch](#stage-the-image-and-settings-together) before triggering
+   deployment. For a future production rollout, first verify staging, the
+   production backup, migration reports, public reads, matching GitHub
+   environment settings, Fly secrets and rollback images. Only then may the production operator set the repository
    variable `PRODUCTION_TIGRIS_READY=true` to allow the manual Deploy workflow.
    Both production jobs are blocked by default. This switch does not perform
    the migration or release. Staging deploys automatically from main, so
    complete its migration before merging.
 8. Verify public URLs for originals, thumbnails, crops, icons, video and
    social previews. Check admin previews and all active CMS versions.
-   Remove migration-only credentials. Unset any environment pause on all
-   writers, then run the following in the maintenance shell.
+9. Switch the [backup CLI](../tools/backup/README.md#prerequisites-and-configuration)
+   before resuming writes. It reads its own `tools/backup/.env.<environment>`
+   (or the selected `--config-dir`) and ignores ambient endpoint overrides.
+   A successful backup against the retained AWS bucket can silently omit new
+   media. Check the database URI and set all four storage values explicitly.
+
+   | Backup setting | Verify against the migrated environment |
+   | --- | --- |
+   | `S3_ENDPOINT_URL` | Signed Tigris `MEDIA_STORAGE_ENDPOINT` |
+   | `S3_BUCKET` | Exact `MEDIA_STORAGE_BUCKET` |
+   | `AWS_PROFILE` | Separate named profile with Tigris credentials for this bucket |
+   | `AWS_REGION` | `us-east-1` (tested with AWS CLI v2), separate from the CMS region `auto` |
+
+10. With all application writes paused, create a fresh snapshot under an
+    existing private parent directory with
+    `pnpm data backup --env <environment> --output <new-snapshot-directory>`.
+    Compare its `manifest.json` and `media/` files with
+    known keys from the migrated database, including originals, saved sizes
+    and new `optimized/` derivatives. Check their hashes. Stop on missing or
+    mismatched objects even if the backup command succeeded. Repeat this
+    comparison for the first post-cutover upload and its variants in the next
+    consistent backup.
+11. Remove migration-only credentials. Unset any environment pause on all
+    writers, then run the following in the maintenance shell.
 
 ```sh
 media resume apply
 ```
 
 Before resuming, roll back by restoring both previous application images
-and their previous configuration together. Recheck AWS originals and sizes,
-then resume with the same migration target settings. After new
+and their previous configuration together. Restore the saved backup environment
+file and AWS profile alongside them. Recheck AWS originals and sizes, then
+resume with the same migration target settings. After new
 Tigris writes, pause again and reconcile those changes before rolling back.
 Do not switch to a stale AWS copy.
 
