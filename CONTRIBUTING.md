@@ -134,6 +134,23 @@ Deployments must pass public HTTPS checks for the frontend `/version` and CMS
 does not establish public reachability. Keep the Fly CLI version aligned across
 the build, deploy, preview-cleanup and media-cleanup workflows.
 
+### Preview app cleanup
+
+Build skips preview deployment and its dependent cleanup for PRs limited to
+preview cleanup, its tests, and related Build or contribution guide changes.
+Application changes still get previews. Keep the paths in
+`.github/scripts/preview-deployment.mjs` current when moving cleanup files. Run
+`node --test .github/scripts/clean-preview.test.mjs` to check both behaviors
+offline.
+
+Clean Preview runs daily at 02:00 UTC, on manual dispatch and after a successful
+preview deployment. It shares the `fly-cms-preview` queue and respects
+`PREVIEW_CLEANUP_PAUSED=true`. Across the two preview prefixes it keeps up to
+six newest releases from the last four days. Pending apps with no deployment or
+release are removed separately. An incomplete release lookup or invalid preview
+timestamp fails the job before any deletion. A failed deletion stops the run
+without undoing earlier deletions.
+
 ## Documentation Expectations
 
 - Update relevant docs when introducing new behavior or conventions.
