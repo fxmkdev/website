@@ -23,9 +23,6 @@ jobs:
   check-media-cutover:
     runs-on: ubuntu-latest
     steps:
-      - name: Require discoverable shared preview writers
-        if: inputs.environment == 'preview' && vars.FLY_PREVIEW_CMS_APP_PREFIX != 'fxmk-preview-cms'
-        run: exit 1
       - name: Require verified migration before either production deployment
         if: inputs.environment == 'production' && vars.PRODUCTION_TIGRIS_READY != 'true'
         run: |
@@ -168,12 +165,14 @@ jobs:
       - name: Check shared preview storage before changing any app
         if: inputs.environment == 'preview'
         env:
+          PREVIEW_PREFIX: ${{ vars.FLY_PREVIEW_CMS_APP_PREFIX }}
           MEDIA_OBJECT_ACLS_ENABLED: ${{ vars.MEDIA_OBJECT_ACLS_ENABLED }}
           MEDIA_STORAGE_BUCKET: ${{ vars.MEDIA_STORAGE_BUCKET }}
           MEDIA_STORAGE_ENDPOINT: ${{ vars.MEDIA_STORAGE_ENDPOINT }}
           MEDIA_PUBLIC_BASE_URL: ${{ vars.MEDIA_PUBLIC_BASE_URL }}
           MEDIA_STORAGE_REGION: ${{ vars.MEDIA_STORAGE_REGION }}
         run: |
+          test "$PREVIEW_PREFIX" = fxmk-preview-cms
           jq -e '.preview.env | to_entries | all(.key == "DEPLOYMENT_ENVIRONMENT" or .key == "MEDIA_COORDINATION_VERSION" or .value == $ENV[.key])' apps/cms/src/media/cleanup-targets.json
       - name: Create app
         if: inputs.environment == 'preview'

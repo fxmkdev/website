@@ -67,8 +67,12 @@ export async function verifyPreview(reader, validateWriters) {
         !config.env.DATABASE_URI && !storage.some((key) => config.env[key]),
       );
     }
-    for (const key of secrets.keys())
+    // Fly secrets take precedence over the environment in Machine config.
+    for (const key of secrets.keys()) {
+      assert(!Object.hasOwn(targets.preview.env, key));
+      assert(key !== "MEDIA_WRITES_PAUSED");
       assert(!key.startsWith("MEDIA_STORAGE_") || storage.includes(key));
+    }
     if (secrets.get("DATABASE_URI") !== expected.get("DATABASE_URI")) {
       // Pre-migration AWS previews can wake, but cannot access either shared resource.
       assert(secrets.get("DATABASE_URI") === reader.legacyDigest);

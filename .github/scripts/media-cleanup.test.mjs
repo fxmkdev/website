@@ -354,6 +354,14 @@ test("shared preview refuses incomplete discovery, incompatible suspended writer
   );
   assert.equal(await check({}, [writer]), false);
   for (const overrides of [
+    ...[...Object.keys(targets.preview.env), "MEDIA_WRITES_PAUSED"].map(
+      (key) => ({
+        secrets: (a) =>
+          a === name
+            ? [...entries, { name: key, digest: "shadow", status: "Deployed" }]
+            : entries,
+      }),
+    ),
     { apps: () => [app] },
     { apps: () => [...apps, name] },
     { apps: () => [...apps, "fxmk-preview-cms-unknown"] },
